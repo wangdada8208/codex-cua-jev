@@ -30,5 +30,17 @@
   "license": "MIT",
   "engines": {
     "node": ">=20"
-  }
+  },
+  "files": [
+    "bridge/",
+    "jev/",
+    "scripts/",
+    "skill/",
+    "plugin-skills/",
+    "docs/",
+    ".env.example",
+    "README.md",
+    "README_zh.md",
+    "LICENSE"
+  ]
 }

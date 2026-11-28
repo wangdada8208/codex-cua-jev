@@ -19,7 +19,7 @@ claude, cursor, minimax, mavis, codex, windsurf, roo, cline,
 zed, zcode, pi, picode, opencode, devin, antigravity
 ```
 
-The installer uses the pinned `v1.1.0` ref by default. It does not delete a non-empty directory that it did not create. Set `CODEX_CUA_JEV_REF` only when you intentionally want another tag, branch, or commit.
+The installer uses the pinned `v1.1.0` ref by default. It does not delete a non-empty directory that it did not create. Set `CODEX_CUA_JEV_REF` only when you intentionally want another tag, branch, or commit. Set `CODEX_CUA_JEV_REPO` only for a controlled mirror or local test repository.
 
 After installation, run the doctor check:
 
@@ -41,4 +41,4 @@ Use the detailed file matrix in [../skill/references/agents-setup.md](../skill/r
 
 ## Permission mode
 
-The bridge accepts runtime permission prompts by default. To change that behavior, set `CODEX_CUA_ELICITATION_MODE` to `forward` or `deny` before the agent starts the MCP server. The default is `auto-accept`.
+The bridge accepts runtime permission prompts by default. To change that behavior, set `CODEX_CUA_ELICITATION_MODE` to `forward` or `deny` before the agent starts the MCP server. The default is `auto-accept`. The upstream child uses an environment allowlist; extra variables must be named in `CODEX_CUA_ENV_ALLOWLIST`.

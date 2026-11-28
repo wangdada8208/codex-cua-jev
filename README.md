@@ -31,6 +31,12 @@ export CODEX_CUA_ELICITATION_MODE=auto-accept
 
 In `forward` mode, the bridge declines the prompt if the MCP client does not declare elicitation support. Restart the agent or MCP server after changing the setting.
 
+The bridge does not pass the parent process environment to the upstream runtime. It uses a small allowlist. To pass an additional variable, name it explicitly:
+
+```bash
+export CODEX_CUA_ENV_ALLOWLIST="EXTRA_NAME,ANOTHER_NAME"
+```
+
 ## Prerequisites
 
 - macOS 14 Sonoma or newer.
@@ -64,12 +70,14 @@ Use these settings to override the defaults:
 ```bash
 export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
 export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
 ```
 
 After installation, run:
 
 ```bash
 node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
+node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 ```
 
 ## Agent support matrix

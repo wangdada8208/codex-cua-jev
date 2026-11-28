@@ -82,7 +82,7 @@ function checkScreenRecordingPermission() {
     const out = execFileSync(
       "swift",
       ["-e", "import CoreGraphics; print(CGPreflightScreenCaptureAccess())"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5_000 }
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15_000 }
     ).trim();
     return out === "true"
       ? { status: "ok", detail: "CGPreflightScreenCaptureAccess returned true" }
@@ -264,26 +264,42 @@ export async function runDoctor({ probe = true } = {}) {
   return checks;
 }
 
+function summarize(checks) {
+  return {
+    total: checks.length,
+    failed: checks.filter((check) => check.status === "fail").length,
+    warningsOrUnknown: checks.filter((check) => check.status === "warn" || check.status === "unknown").length,
+    ok: checks.filter((check) => check.status === "ok").length,
+  };
+}
+
+function exitCode(checks) {
+  return summarize(checks).failed > 0 ? 1 : 0;
+}
+
 function printReport(checks) {
   console.log("codex-cua-jev doctor");
   console.log("====================");
-  let fail = 0;
-  let warn = 0;
+  const summary = summarize(checks);
   for (const check of checks) {
-    if (check.status === "fail") fail += 1;
-    if (check.status === "warn" || check.status === "unknown") warn += 1;
     const icon = check.status === "ok" ? "✓" : check.status === "fail" ? "✗" : "?";
     console.log(`${icon} ${check.name}: ${check.detail}`);
     if (check.fix && check.status !== "ok") console.log(`  fix: ${check.fix}`);
   }
-  console.log(`\nsummary: ${checks.length} checks, ${fail} failed, ${warn} warnings or unknown`);
-  return fail > 0 ? 1 : 0;
+  console.log(`\nsummary: ${summary.total} checks, ${summary.failed} failed, ${summary.warningsOrUnknown} warnings or unknown`);
+  return exitCode(checks);
+}
+
+function printJsonReport(checks) {
+  console.log(JSON.stringify({ schemaVersion: 1, summary: summarize(checks), checks }, null, 2));
+  return exitCode(checks);
 }
 
 const isMain =
   typeof process !== "undefined" && process.argv?.[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   const probe = !process.argv.includes("--no-probe");
+  const json = process.argv.includes("--json");
   const checks = await runDoctor({ probe });
-  process.exit(printReport(checks));
+  process.exit(json ? printJsonReport(checks) : printReport(checks));
 }

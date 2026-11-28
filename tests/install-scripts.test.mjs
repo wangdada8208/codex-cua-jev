@@ -142,3 +142,59 @@ test("install.sh documents a pinned install ref instead of floating main", () =>
   assert.equal(content.includes("rm -rf"), false);
   assert.equal(content.includes("git pull --ff-only || true"), false);
 });
+
+test(
+  "install.sh completes first install, repeat update, and conflict protection with macOS /bin/bash",
+  { skip: process.platform !== "darwin" },
+  () => {
+    const root = tmpdir("install-darwin-");
+    const git = (args, cwd) => {
+      const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+      assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+      return result.stdout.trim();
+    };
+    try {
+      const sourceRepo = path.join(root, "source.git");
+      git(["clone", "--bare", REPO_ROOT, sourceRepo], root);
+      git(["tag", "-f", "v1.1.0", "HEAD"], sourceRepo);
+
+      const home = path.join(root, "home");
+      const installDir = path.join(root, "install");
+      fs.mkdirSync(home, { recursive: true });
+      const env = {
+        ...process.env,
+        HOME: home,
+        CODEX_CUA_JEV_REPO: sourceRepo,
+        CODEX_CUA_JEV_REF: "v1.1.0",
+        CODEX_CUA_JEV_DIR: installDir,
+      };
+      const bashVersion = spawnSync("/bin/bash", ["-lc", 'echo "$BASH_VERSION"'], { encoding: "utf8" }).stdout.trim();
+      assert.match(bashVersion, /^3\.2\./);
+
+      const first = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], { env, encoding: "utf8" });
+      assert.equal(first.status, 0, `first install failed\nstdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
+      assert.ok(fs.existsSync(path.join(installDir, ".git")));
+      assert.ok(fs.existsSync(path.join(installDir, "bridge/server.mjs")));
+      assert.ok(fs.existsSync(path.join(home, ".cursor/mcp.json")));
+      assert.match(first.stdout, /Installation Complete/);
+
+      const second = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], { env, encoding: "utf8" });
+      assert.equal(second.status, 0, `repeat update failed\nstdout:\n${second.stdout}\nstderr:\n${second.stderr}`);
+      assert.match(second.stdout, /Updating existing installation/);
+      assert.match(second.stdout, /Installation Complete/);
+
+      const conflictDir = path.join(root, "conflict");
+      fs.mkdirSync(conflictDir);
+      fs.writeFileSync(path.join(conflictDir, "keep.txt"), "do not delete");
+      const conflict = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], {
+        env: { ...env, CODEX_CUA_JEV_DIR: conflictDir },
+        encoding: "utf8",
+      });
+      assert.notEqual(conflict.status, 0);
+      assert.match(conflict.stderr, /exists and is not empty|Refusing to remove/);
+      assert.equal(fs.readFileSync(path.join(conflictDir, "keep.txt"), "utf8"), "do not delete");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+);

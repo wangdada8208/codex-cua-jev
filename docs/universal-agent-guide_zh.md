@@ -19,7 +19,7 @@ claude, cursor, minimax, mavis, codex, windsurf, roo, cline,
 zed, zcode, pi, picode, opencode, devin, antigravity
 ```
 
-安装脚本默认使用固定的 `v1.1.0` 版本。它不会删除非空目录。只有当你明确需要其他版本时，才设置 `CODEX_CUA_JEV_REF`。
+安装脚本默认使用固定的 `v1.1.0` 版本。它不会删除非空目录。只有当你明确需要其他版本时，才设置 `CODEX_CUA_JEV_REF`。只有使用受控镜像或本地测试仓库时，才设置 `CODEX_CUA_JEV_REPO`。
 
 安装后运行检查：
 
@@ -47,4 +47,4 @@ curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/s
 export CODEX_CUA_ELICITATION_MODE=forward
 ```
 
-可用值是 `auto-accept`、`forward` 和 `deny`。
+可用值是 `auto-accept`、`forward` 和 `deny`。上游子进程使用环境白名单。额外设置项必须写进 `CODEX_CUA_ENV_ALLOWLIST`。

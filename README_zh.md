@@ -28,6 +28,12 @@ export CODEX_CUA_ELICITATION_MODE=auto-accept
 
 如果客户端没有声明 elicitation 能力，`forward` 模式会拒绝请求。修改设置后，重启 Agent 或 MCP 服务。
 
+桥接程序不会把父进程的所有设置项传给上游运行时。它使用白名单。要额外传入某个设置项，必须明确写出名字：
+
+```bash
+export CODEX_CUA_ENV_ALLOWLIST="EXTRA_NAME,ANOTHER_NAME"
+```
+
 ## 前置要求
 
 - macOS 14 Sonoma 或更新版本。
@@ -61,12 +67,14 @@ curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/s
 ```bash
 export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
 export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
 ```
 
 安装后运行检查：
 
 ```bash
 node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
+node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 ```
 
 ## Agent 支持矩阵
