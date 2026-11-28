@@ -154,9 +154,18 @@ test(
       return result.stdout.trim();
     };
     try {
-      const sourceRepo = path.join(root, "source.git");
-      git(["clone", "--bare", REPO_ROOT, sourceRepo], root);
-      git(["tag", "-f", "v1.1.0", "HEAD"], sourceRepo);
+      const sourceRepo = path.join(root, "source-repo");
+      fs.mkdirSync(sourceRepo, { recursive: true });
+      const archive = spawnSync(
+        "sh",
+        ["-c", 'git -C "$1" archive HEAD | tar -x -C "$2"', "sh", REPO_ROOT, sourceRepo],
+        { encoding: "utf8" }
+      );
+      assert.equal(archive.status, 0, archive.stderr);
+      git(["init"], sourceRepo);
+      git(["add", "-A"], sourceRepo);
+      git(["-c", "user.name=Installer Test", "-c", "user.email=installer-test@example.invalid", "commit", "-m", "installer fixture"], sourceRepo);
+      git(["tag", "v1.1.0", "HEAD"], sourceRepo);
 
       const home = path.join(root, "home");
       const installDir = path.join(root, "install");
