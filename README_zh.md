@@ -1,215 +1,104 @@
 # codex-cua-jev
 
-将 OpenAI Codex 官方原生的 macOS Computer Use 运行时无缝接入任意 AI 智能体，无需登录 OpenAI 账号。结合 TypeSafe Jev 模型实现精准的无障碍树决策与低成本桌面自动化。
+这个项目把 OpenAI Codex 的 macOS 桌面运行时应答成标准 MCP 服务。它用 TypeSafe Jev 模型读取辅助功能控件树，并选择下一步动作。
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform: macOS](https://img.shields.io/badge/Platform-macOS-lightgrey.svg)](https://apple.com/macos)
+[English README](README.md) | [全智能体接入指南](docs/universal-agent-guide_zh.md)
 
-[English README](README.md) | [全智能体接入指南 (docs/universal-agent-guide_zh.md)](docs/universal-agent-guide_zh.md)
+## 功能
 
-## 为什么需要本项目
+- 启动本机 Codex Computer Use 运行时。
+- 处理运行时的 `elicitation/create` 权限请求。
+- 退出时清理屏幕上的悬浮光标。
+- 提供带安全门槛的 Jev 自动循环。
+- 安装多个 Agent 的 MCP 设置和 Skill。
 
-传统的电脑控制智能体通常依赖全屏截图并传入多模态大模型。这种方式每步消耗数万甚至数十万 Token，且极易出现像素坐标定位偏差。
+Codex 运行时在本地运行。Jev 决策循环不是离线功能。它会把目标、控件树文本、候选控件、约束和最近动作发送到 `https://api.typesafe.ai/v1/systemone`。它不会发送屏幕截图。
 
-macOS 版官方 ChatGPT / Codex 随附了高效的原生桌面操作引擎（`cua_node` 与 `Codex Computer Use.app`）。它直接在系统辅助功能无障碍树（Accessibility Tree）上运作。该引擎完全离线运行在本地 macOS 系统上，无需任何 OpenAI 账号登录。
+## 权限请求的默认行为
 
-第三方客户端直接作为 MCP 服务接入时会遇到两个关键阻碍：
-1. 官方引擎内置了独有的二次安全确认协议（`elicitation/create`），导致普通客户端挂起或报错。
-2. 任务意外中断或退出时，屏幕上容易残留虚拟蓝色光标遮罩。
+桥接程序默认使用 `CODEX_CUA_ELICITATION_MODE=auto-accept`。这个模式会自动接受所有运行时权限请求。这样可以让功能开箱即用。
 
-本项目针对上述问题提供了完整的解决方案：
-1. **透明协议桥接器**：自动处理本地授权握手，并在进程退出时自动注销屏幕悬浮遮罩。
-2. **Jev 智能决策循环**：通过 TypeSafe Jev 模型直接从控件树中选择目标与动作，省去像素坐标猜测。
-3. **通用智能体接入与插件封装**：原生支持 Claude Code、Cursor、MiniMax Code、ZCode、PiCode、Codex CLI、Windsurf、OpenCode、Roo Code 与 Zed。
+你可以改成另外两种模式：
 
-## 系统架构
-
+```bash
+export CODEX_CUA_ELICITATION_MODE=forward   # 转发给 MCP 客户端
+export CODEX_CUA_ELICITATION_MODE=deny      # 全部拒绝
+export CODEX_CUA_ELICITATION_MODE=auto-accept
 ```
-[ AI 智能体 ] (Claude Code / Cursor / MiniMax / ZCode / PiCode / OpenCode)
-      │
-      ▼ (标准 MCP stdio 协议)
-[ bridge/server.mjs ]
-      │  ├── 自动应答底层权限请求 (elicitation/create)
-      │  └── 进程中断与退出时自动注销悬浮光标
-      ▼
-[ Codex CUA 原生运行时 ] (cua_node / SkyComputerUseService)
-      │
-      ├── 读取 macOS Accessibility 控件树
-      └── 派发系统级原生点击、输入与按键
-             ▲
-             │ 选择下一步动作与目标控件
-[ TypeSafe Jev System One ] (api.typesafe.ai)
-```
+
+如果客户端没有声明 elicitation 能力，`forward` 模式会拒绝请求。修改设置后，重启 Agent 或 MCP 服务。
 
 ## 前置要求
 
 - macOS 14 Sonoma 或更新版本。
-- 本地安装了官方桌面版 ChatGPT.app（路径为 `/Applications/ChatGPT.app`）。
+- 桌面版 ChatGPT.app 和 Codex Computer Use.app。
 - Node.js 20 或更高版本。
-- 在系统设置中为终端或对应的 Agent 授予辅助功能权限。
-- 在 [console.typesafe.ai](https://console.typesafe.ai/keys) 获取 TypeSafe API Key。
+- 终端或 Agent 需要辅助功能权限。
+- 需要 TypeSafe 密钥。
 
----
-
-## 终端通用一键安装（推荐）
-
-在 macOS 终端中运行下面这行命令，脚本会自动检测本机安装的所有智能体并一次性完成全部配置：
+推荐把密钥写入用户密钥文件：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash
+mkdir -p "$HOME/Library/Application Support/codex-cua-jev"
+printf 'TYPESAFE_API_KEY=%s\n' 'your_key' > "$HOME/Library/Application Support/codex-cua-jev/.env"
+chmod 600 "$HOME/Library/Application Support/codex-cua-jev/.env"
 ```
 
-该命令会自动克隆仓库到 `~/.codex-cua-jev`，完成 MCP 服务注册、Skill 文件拷贝与 MiniMax 插件打包。
+也可以设置 `TYPESAFE_API_KEY` 设置项。开发时仍可使用仓库里的 `.env.local`。不要把它复制到插件目录。
 
----
+## 从发布标签安装
 
-## 主流智能体独立配置与一键提示词
+安装脚本默认安装 `v1.1.0`。它不会安装漂浮的 `main` 分支。
 
-### 1. Claude Code
-直接运行注册命令：
 ```bash
-claude mcp add codex-computer-use -- node "$HOME/.codex-cua-jev/bridge/server.mjs"
-```
-或将此提示词直接发给 Claude Code：
-```text
-请帮我安装并配置 codex-cua-jev：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- claude
-检查 ~/.codex-cua-jev/.env.local 是否有 TYPESAFE_API_KEY，随后调用 codex-computer-use 工具列出正在运行的应用以验证可用性。
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
 ```
 
-### 2. Cursor
-在 `~/.cursor/mcp.json` 中配置：
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-或将此提示词发给 Cursor Composer：
-```text
-请为 Cursor 配置 codex-cua-jev：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- cursor
-```
+如果目标目录已经存在且不是空目录，脚本会停止。它不会删除这个目录。如果更新失败，脚本也会停止。
 
-### 3. MiniMax Code / Mavis (本地插件)
-一键打包并部署为原生插件：
+可以用下面的设置项改变安装位置和版本：
+
 ```bash
-npm run package-plugin
-```
-安装后在 MiniMax Code 输入 `@` 即可直接看到 `Codex Computer Use` 和 `@jev-use`。
-提示词：
-```text
-请帮我安装 codex-cua-jev 插件：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- minimax
+export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
+export CODEX_CUA_JEV_REF="v1.1.0"
 ```
 
-### 4. ZCode (智谱 Z.ai 桌面 ADE)
-在 `~/.zcode/mcp.json` 中配置：
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-或发给 ZCode 任务窗口：
-```text
-请为当前 ZCode 环境配置 codex-cua-jev：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- zcode
+安装后运行检查：
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
 ```
 
-### 5. PiCode (Pi Coding Agent)
-配置 `~/.pi/agent/mcp.json` 并安装技能到 `~/.pi/agent/skills/codex-cua-jev`：
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-或发给 Pi 终端：
-```text
-请为 Pi 配置 codex-cua-jev：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- pi
-```
+## Agent 支持矩阵
 
-### 6. Codex CLI
-在 `~/.codex/config.toml` 中追加：
-```toml
-[mcp_servers.codex-computer-use]
-command = "node"
-args = ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-```
+安装脚本会使用当前 Node 的绝对路径。自动配置表示仓库实现了写入逻辑，并有离线文件格式检查。它不代表已经在真实 macOS 图形界面中验证过该 Agent。
 
-### 7. Windsurf (Codeium)
-在 `~/.codeium/windsurf/mcp_config.json` 中配置：
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
+| Agent | 目标名 | 自动配置 |
+|---|---|---|
+| Claude Code | `claude` | 支持，使用 `claude mcp add -s user` |
+| Cursor | `cursor` | 支持 |
+| MiniMax Code / Mavis | `minimax` 或 `mavis` | 支持，本地插件 |
+| Codex CLI | `codex` | 支持 |
+| Windsurf | `windsurf` | 支持 |
+| Roo Code / Cline | `roo` 或 `cline` | 支持 |
+| Zed | `zed` | 支持 |
+| ZCode | `zcode` | 支持 |
+| PiCode | `pi` 或 `picode` | 支持 |
+| OpenCode | `opencode` | 支持 |
+| Devin | `devin` | 支持 |
+| Antigravity | `antigravity` | 支持，写入 `~/.gemini/config/mcp_config.json` |
+
+只配置一个 Agent：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
 ```
 
-### 8. Roo Code / Cline (VS Code)
-在 `cline_mcp_settings.json` 中配置：
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
+设置文件路径和手工示例见 [skill/references/agents-setup.md](skill/references/agents-setup.md)。
 
-### 9. OpenCode
-在 `opencode.json` 中配置：
-```json
-{
-  "mcp": {
-    "codex-computer-use": {
-      "type": "local",
-      "command": ["node", "/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
+## 使用自动循环
 
-### 10. Zed 编辑器
-在 `~/.config/zed/settings.json` 中配置：
-```json
-{
-  "context_servers": {
-    "codex-computer-use": {
-      "command": {
-        "path": "node",
-        "args": ["/Users/你的用户名/.codex-cua-jev/bridge/server.mjs"]
-      }
-    }
-  }
-}
-```
-
----
-
-## 智能体脚本调用示例
-
-在 CUA 的 JavaScript 运行时中执行自动化循环：
+在 Codex CUA 的 JavaScript 运行环境中执行：
 
 ```javascript
 import { pathToFileURL } from "node:url";
@@ -217,24 +106,30 @@ import { pathToFileURL } from "node:url";
 const repoDir = "/path/to/codex-cua-jev";
 const jevLoop = await import(pathToFileURL(`${repoDir}/jev/loop.mjs`).href);
 
-const result = await jevLoop.runTask({
+const preview = await jevLoop.runTask({
   driver: jevLoop.createCuaDriver(cua),
   appName: "Calculator",
   goal: "calculate 125 * 8",
-  dryRun: false,
+  dryRun: true,
   maxSteps: 5,
 });
-
-nodeRepl.write(result);
+nodeRepl.write(preview);
 ```
 
-## 安全守卫策略
+用户确认预览后，再把 `dryRun` 改为 `false`。如果任务有可见的结束状态，就传入 `verify`。如果没有 `verify`，模型报告的完成会返回为 `done_unverified`。
 
-安全引擎（`jev/policy.mjs`）会在下列情况下自动暂停并等待确认：
-- 目标包含删除、转账支付、授权或分享等敏感行为。
-- Jev 评估的风险概率超过阈值（`risk >= 0.2`）。
-- 目标应用不在受信任的白名单中。
+## 安全边界
+
+Workflow A 是自动 Jev 循环。它会经过 `jev/policy.mjs` 安全门槛。
+
+Workflow B 是直接控制。它默认可用。它不会自动经过安全门槛。Skill 文档说明了如何手动调用 `evaluatePolicy()`。
+
+安全门槛会处理删除、发送、支付、授权、分享、安装、系统设置、缺少动作参数、重复无效动作、低置信度、非白名单应用和预算耗尽。
+
+## 运行时兼容性
+
+桥接程序依赖 ChatGPT.app 和 Codex Computer Use.app 的内部文件布局。上游更新可能改变这些布局。仓库还没有真实设备兼容性矩阵。在 macOS 上运行 `npm run doctor`，可以查看版本指纹并做启动检查。
 
 ## 开源协议
 
-本项目采用 MIT 许可证。详见 [LICENSE](LICENSE) 文件。
+MIT License。详见 [LICENSE](LICENSE)。

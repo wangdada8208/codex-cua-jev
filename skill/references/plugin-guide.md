@@ -1,113 +1,61 @@
-# Packaging as a MiniMax Code / Mavis Plugin
+# MiniMax plugin packaging reference
 
-This document explains how to package `codex-cua-jev` into a local plugin for MiniMax Code and Mavis Desktop, allowing users to invoke it directly by typing `@` in the chat interface.
+`npm run package-plugin` builds a local MiniMax Code and Mavis plugin. The default output directory is `~/.minimax/plugins/codex-computer-use`. Set `MINIMAX_PLUGINS_DIR` to test the output in another directory.
 
----
-
-## 1. What is a Local MiniMax Plugin?
-
-MiniMax Code scans `~/.minimax/plugins/` on startup and in real time. Any subdirectory containing a valid `.minimax-plugin/plugin.json` is automatically loaded as a native Local Plugin.
-
-When loaded:
-- The plugin appears in the plugins manager.
-- Typing `@` in the chat input displays the plugin and its declared skills.
-- Declared MCP servers start on demand when the skill or tools are invoked.
-
----
-
-## 2. Plugin Directory Structure
-
-A complete plugin package has this structure:
+## Generated structure
 
 ```text
-~/.minimax/plugins/codex-computer-use/
+codex-computer-use/
 ├── .minimax-plugin/
-│   └── plugin.json           # Main plugin manifest
-├── servers.mcp.json          # MCP server configuration
-├── icon.png                  # Light mode icon (PNG)
-├── icon-dark.png             # Dark mode icon (PNG)
+│   └── plugin.json
+├── servers.mcp.json
+├── .env.example
+├── icon.png                  # optional
+├── icon-dark.png             # optional
 ├── bridge/
-│   ├── server.mjs            # Codex CUA MCP bridge script
-│   └── detect-paths.mjs      # Path detector
-├── jev/                      # Jev decision loop modules
+│   ├── server.mjs
+│   ├── detect-paths.mjs
+│   ├── elicitation.mjs
+│   └── env.mjs
+├── jev/
 │   ├── decide.mjs
 │   ├── loop.mjs
 │   └── policy.mjs
 └── skills/
     ├── codex-computer-use/
-    │   └── SKILL.md          # Primary skill definition
+    │   └── SKILL.md
     └── jev-use/
-        └── SKILL.md          # Autonomous Jev loop skill
+        └── SKILL.md
 ```
 
----
+The two skills are intentionally different. `codex-computer-use` covers direct inspection and user-supervised control. `jev-use` covers the autonomous Jev loop.
 
-## 3. Manifest Specification
+## Key handling
 
-### `.minimax-plugin/plugin.json`
+The packager never copies `.env.local`. If an old plugin directory already contains `.env.local`, the packager stops and prints the migration path. Move the key to the user key file and delete the plugin copy before packaging again:
 
-```json
-{
-  "schemaVersion": 1,
-  "name": "codex-computer-use",
-  "displayName": "Codex Computer Use",
-  "version": "1.0.0",
-  "description": "Offline native macOS Computer Use runtime via Codex CUA and TypeSafe Jev decision loop.",
-  "author": "wangdada8208",
-  "icon": "icon.png",
-  "darkIcon": "icon-dark.png",
-  "category": "Productivity",
-  "exampleQueries": [
-    "Open Calculator and calculate 125 * 8",
-    "Switch Calendar to previous month",
-    "Inspect visible controls in active app"
-  ],
-  "apps": [],
-  "mcpServers": [
-    "servers.mcp.json"
-  ],
-  "skills": [
-    "skills/codex-computer-use/SKILL.md",
-    "skills/jev-use/SKILL.md"
-  ]
-}
+```text
+~/Library/Application Support/codex-cua-jev/.env
 ```
 
-### `servers.mcp.json`
+Set the file mode to `600`.
 
-```json
-{
-  "schemaVersion": 1,
-  "mcpServers": {
-    "codex-computer-use": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["./bridge/server.mjs"],
-      "description": "Codex CUA MCP stdio server with auto-elicitation and cursor cleanup.",
-      "timeout": 60000
-    }
-  }
-}
-```
+## Manifest
 
----
+The manifest version is read from `package.json`. The current version is `1.1.0`. Icon fields are included only when the corresponding files exist.
 
-## 4. Automated One-Click Installation
+The generated `servers.mcp.json` uses the absolute path of the Node executable that ran the packager. This avoids depending on `PATH` inside a graphical agent.
 
-To build and install the plugin directly into your local MiniMax Code environment, run:
+## Validation
 
-```bash
-npm run package-plugin
-```
+Before reporting success, the packager checks that:
 
-This script copies all required files, links the bridge, validates the package integrity, and outputs the installation status. MiniMax Code detects the new plugin automatically within seconds.
+- Required bridge, Jev, manifest, MCP, and skill files exist.
+- `plugin.json` is valid JSON and matches the `package.json` version.
+- Manifest icon references exist.
+- Generated skills do not contain `/path/to/codex-cua-jev` or an unreplaced `__PLUGIN_DIR__` marker.
+- `.env.local` is absent.
 
----
+## Permission mode
 
-## 5. Verifying the Plugin
-
-1. Open MiniMax Code.
-2. In any chat window, type `@`.
-3. In the popup list, you will see `Codex Computer Use` and `@jev-use`.
-4. Select it and type your task, such as:
-   `@Codex Computer Use open Calculator and press 123`
+The packaged bridge uses `CODEX_CUA_ELICITATION_MODE=auto-accept` by default. Set the value to `forward` or `deny` in the environment before MiniMax starts the MCP server. Restart MiniMax after changing the setting.
