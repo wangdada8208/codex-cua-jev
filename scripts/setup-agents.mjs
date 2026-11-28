@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
-const HOME = os.homedir();
+const HOME = process.env.HOME || os.homedir();
 const BRIDGE_PATH = path.join(REPO_ROOT, "bridge/server.mjs");
 const SKILL_SRC_DIR = path.join(REPO_ROOT, "skill");
 const NODE_BIN = process.execPath;
