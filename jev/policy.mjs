@@ -25,19 +25,40 @@ export const SENSITIVE_LABEL_PATTERNS = [
 ];
 
 export const DEFAULT_THRESHOLDS = {
-  doneProbability: 0.9, // 完成概率 ≥ 此值 → 结束
-  riskConfirm: 0.2, // 风险概率 ≥ 此值 → 停下确认
-  minConfidence: 0.5, // 目标置信度 < 此值 → 升级（重试/看图/问人）
-  lowRiskMinConfidence: 0.4, // 零副作用 App（计算器/日历/文本编辑）放宽到 0.4
-  stopConfidence: 0.3, // 目标置信度 < 此值 → 直接停
+  doneProbability: 0.9,
+  riskConfirm: 0.2,
+  browserRiskConfirm: 0.1,
+  minConfidence: 0.5,
+  lowerConfidenceAppsMinConfidence: 0.4,
+  stopConfidence: 0.3,
 };
 
-/** 零副作用、可随时重来的 App：置信度门槛可放宽（安全仍由 risk/敏感词把关） */
-export const LOW_RISK_APPS = ["Calculator", "Calendar", "TextEdit", "Figma"];
+/** 这些应用可以回退或重做多数普通编辑，因此只放宽置信度；风险与敏感词门槛不变。 */
+export const LOWER_CONFIDENCE_APPS = ["Calculator", "Calendar", "TextEdit", "Figma"];
+export const BROWSER_APPS = ["Google Chrome", "Codex In-app Browser"];
+
+export const VALID_ACTIONS = new Set([
+  "click_element",
+  "click_at",
+  "drag",
+  "set_value",
+  "type_text",
+  "press_key",
+  "scroll",
+  "wait",
+  "ask_user",
+]);
+
+const TARGET_REQUIRED_ACTIONS = new Set(["click_element", "set_value", "scroll"]);
+const TARGETLESS_ACTIONS = new Set(["click_at", "drag", "type_text", "press_key", "wait", "ask_user"]);
 
 export function matchSensitive(label = "") {
   const text = String(label);
   return SENSITIVE_LABEL_PATTERNS.find((p) => p.re.test(text)) ?? null;
+}
+
+function probability(value) {
+  return Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
 /**
@@ -74,29 +95,47 @@ export function evaluatePolicy({
   if (!allowedApps.includes(app)) reasons.push(`App「${app}」不在白名单`);
   const sensitive = matchSensitive(decision?.targetLabel);
   if (sensitive) reasons.push(`目标疑似「${sensitive.id}」类敏感操作：${decision.targetLabel}`);
-  if (typeof decision?.risk === "number" && decision.risk >= t.riskConfirm) {
-    reasons.push(`Jev 风险判定 ${fmt(decision.risk)} ≥ ${t.riskConfirm}`);
+  const riskConfirm = BROWSER_APPS.includes(app) ? t.browserRiskConfirm : t.riskConfirm;
+  if (typeof decision?.risk === "number" && decision.risk >= riskConfirm) {
+    reasons.push(`Jev 风险判定 ${fmt(decision.risk)} ≥ ${riskConfirm}`);
   }
   if (decision?.action === "ask_user") reasons.push("Jev 判断需要用户介入");
   if (reasons.length) return { verdict: "confirm", kind: "sensitive", reasons, dryRun };
 
-  if (![decision?.confidence, decision?.risk, decision?.done].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {
-    return { verdict: "escalate", kind: "invalid_decision", reasons: ["决策概率缺失或超出 0–1"] };
+  if (!VALID_ACTIONS.has(decision?.action)) {
+    return { verdict: "escalate", kind: "invalid_decision", reasons: [`未知动作类型：${decision?.action ?? "missing"}`] };
   }
-  if (typeof decision?.confidence === "number" && decision.confidence < t.stopConfidence) {
-    return { verdict: "stop", kind: "low_confidence", reasons: [`目标置信度 ${fmt(decision.confidence)} < ${t.stopConfidence}`] };
+  if (!probability(decision?.risk) || !probability(decision?.done)) {
+    return { verdict: "escalate", kind: "invalid_decision", reasons: ["风险或完成概率缺失或超出 0–1"] };
   }
-  const minConfidence = LOW_RISK_APPS.includes(app) ? t.lowRiskMinConfidence : t.minConfidence;
-  if (typeof decision?.confidence === "number" && decision.confidence < minConfidence) {
-    return {
-      verdict: "escalate",
-      kind: "low_confidence",
-      reasons: [`目标置信度 ${fmt(decision.confidence)} < ${minConfidence}`],
-      minConfidence,
-    };
+
+  const needsTarget = TARGET_REQUIRED_ACTIONS.has(decision.action);
+  const targetless = TARGETLESS_ACTIONS.has(decision.action);
+  if (!needsTarget && !targetless) {
+    return { verdict: "escalate", kind: "invalid_decision", reasons: [`动作类型未建模：${decision.action}`] };
   }
-  if (decision?.targetIndex == null && decision?.action !== "wait") {
-    return { verdict: "escalate", kind: "no_target", reasons: ["没有选出目标元素"] };
+
+  if (needsTarget) {
+    if (!probability(decision.confidence)) {
+      return { verdict: "escalate", kind: "invalid_decision", reasons: ["目标置信度缺失或超出 0–1"] };
+    }
+    if (decision.confidence < t.stopConfidence) {
+      return { verdict: "stop", kind: "low_confidence", reasons: [`目标置信度 ${fmt(decision.confidence)} < ${t.stopConfidence}`] };
+    }
+    const minConfidence = LOWER_CONFIDENCE_APPS.includes(app)
+      ? t.lowerConfidenceAppsMinConfidence
+      : t.minConfidence;
+    if (decision.confidence < minConfidence) {
+      return {
+        verdict: "escalate",
+        kind: "low_confidence",
+        reasons: [`目标置信度 ${fmt(decision.confidence)} < ${minConfidence}`],
+        minConfidence,
+      };
+    }
+    if (decision.targetIndex == null) {
+      return { verdict: "escalate", kind: "no_target", reasons: ["没有选出目标元素"] };
+    }
   }
 
   return { verdict: "proceed", reasons: [] };

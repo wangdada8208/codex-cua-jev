@@ -20,13 +20,14 @@ const ROLES = [
   "scroll area",
   "HTML content",
   "content list",
-  "menu bar",
   "menu bar main-menu-bar",
+  "menu bar",
   "toolbar",
   "radio button",
   "close button",
   "minimize button",
   "full screen button",
+  "zoom button",
   "search field",
   "text field",
   "pop up button",
@@ -47,7 +48,7 @@ const ROLES = [
   "tab",
   "container",
   "Event",
-];
+].sort((a, b) => b.length - a.length);
 
 const CLICKABLE_ROLES = new Set([
   "button",
@@ -55,6 +56,7 @@ const CLICKABLE_ROLES = new Set([
   "close button",
   "minimize button",
   "full screen button",
+  "zoom button",
   "link",
   "menu item",
   "text field",
@@ -65,27 +67,49 @@ const CLICKABLE_ROLES = new Set([
   "stepper",
   "combo box",
   "tab",
-  "list",            // Calendar 月视图日格（role=list，如 "list Saturday, September 19"）
-  "date time area",  // Calendar 日期/时间选择器（ID: start-datepicker / start-timepicker 等）
+  "list",
+  "date time area",
+  "Event",
 ]);
 
-/** 把 AX 文本解析成元素列表：{index, role, label, depth, raw} */
+function cleanAxInline(text) {
+  return String(text ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b\u200e\u200f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 把 AX 文本解析成元素列表：{index, role, label, depth, raw, path} */
 export function parseAX(axText) {
   const out = [];
+  const stack = [];
   for (const line of String(axText ?? "").split("\n")) {
     const m = line.match(/^(\s*)(\d+)\s+(.*)$/);
     if (!m) continue;
     const depth = m[1].replace(/\t/g, "    ").length;
     const rest = m[3].trim();
     const role = ROLES.find((r) => rest === r || rest.startsWith(r + " ")) ?? rest.split(" ")[0];
-    // 清掉 AX 元数据尾巴（如 "Secondary Actions: Move next, Remove from toolbar"），
-    // 它描述的是元素的次级动作列表，不是元素名称；保留会污染标签并误触敏感词门。
-    const label = rest
-      .slice(role.length)
-      .trim()
-      .replace(/,?\s*Secondary Actions:.*$/i, "")
-      .trim();
-    out.push({ index: Number(m[2]), role, label, depth, raw: line });
+    const label = cleanAxInline(
+      rest
+        .slice(role.length)
+        .trim()
+        .replace(/,?\s*Secondary Actions:.*$/i, "")
+    );
+
+    while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
+    const parent = stack[stack.length - 1];
+    const ancestors = parent ? [...parent.ancestors, parent.role].slice(-2) : [];
+    const node = {
+      index: Number(m[2]),
+      role,
+      label,
+      depth,
+      raw: line,
+      ancestors,
+      path: ancestors.join(" > "),
+    };
+    out.push(node);
+    stack.push(node);
   }
   return out;
 }
@@ -132,7 +156,7 @@ export function selectCandidates(elements, goal = "", { max = 40 } = {}) {
 export function buildContext(axText, { maxTextLines = 6 } = {}) {
   const lines = String(axText ?? "")
     .split("\n")
-    .map((l) => l.trim())
+    .map((l) => cleanAxInline(l))
     .filter(Boolean);
   const head = lines.slice(0, 2);
   const texts = lines.filter((l) => /^\d+\s+text\b/.test(l)).slice(0, maxTextLines);
@@ -173,10 +197,132 @@ export function createCuaDriver(cua) {
   };
 }
 
+/* ------------------------------- 动作边界 ------------------------------- */
+
+function isPoint(value) {
+  return Array.isArray(value) && value.length === 2 && value.every((n) => Number.isFinite(n));
+}
+
+export function validateActionResources(decision, resources = {}) {
+  switch (decision?.action) {
+    case "click_element":
+      if (!Number.isInteger(decision.targetIndex)) return "click_element 需要有效的 targetIndex";
+      return null;
+    case "click_at":
+      if (!isPoint(resources.at)) return "click_at 需要 resources.at = [x, y]";
+      return null;
+    case "drag":
+      if (!isPoint(resources.from) || !isPoint(resources.to)) return "drag 需要 resources.from 和 resources.to 坐标";
+      return null;
+    case "set_value":
+      if (!Number.isInteger(decision.targetIndex)) return "set_value 需要有效的 targetIndex";
+      if (typeof resources.text !== "string") return "set_value 需要字符串 resources.text";
+      return null;
+    case "type_text":
+      if (typeof resources.text !== "string" || resources.text.length === 0) return "type_text 需要非空字符串 resources.text";
+      return null;
+    case "press_key":
+      if (typeof resources.key !== "string" || resources.key.length === 0) return "press_key 需要非空字符串 resources.key";
+      return null;
+    case "scroll":
+      if (!Number.isInteger(decision.targetIndex)) return "scroll 需要有效的 targetIndex";
+      return null;
+    case "wait":
+      return null;
+    default:
+      return `不支持的动作类型：${decision?.action}`;
+  }
+}
+
+export async function executeAction(driver, decision, resources = {}) {
+  const invalid = validateActionResources(decision, resources);
+  if (invalid) throw new Error(invalid);
+
+  switch (decision.action) {
+    case "click_element":
+      return driver.click(decision.targetIndex, resources.mouseButton ? { mouseButton: resources.mouseButton } : undefined);
+    case "click_at":
+      return driver.click(resources.at);
+    case "drag":
+      return driver.drag(resources.from, resources.to);
+    case "set_value":
+      return driver.setValue(decision.targetIndex, resources.text);
+    case "type_text":
+      return driver.typeText(resources.text);
+    case "press_key":
+      return driver.pressKey(resources.key);
+    case "scroll":
+      return driver.scroll(decision.targetIndex, String(resources.direction ?? "down"), 1);
+    case "wait": {
+      const ms = Number.isFinite(resources.ms) ? Math.min(Math.max(resources.ms, 0), 10_000) : 500;
+      return sleep(ms);
+    }
+    default:
+      throw new Error(`不支持的动作类型：${decision.action}`);
+  }
+}
+
 /* ------------------------------- 主循环 ------------------------------- */
 
 const defaultEmit = (line) =>
   globalThis.nodeRepl?.write ? globalThis.nodeRepl.write(line + "\n") : console.log(line);
+
+const TRACE_ID_RE = /^[A-Za-z0-9._-]+$/;
+
+function traceText(value, includeContent) {
+  const text = String(value ?? "");
+  return includeContent ? text : `[redacted:${text.length} chars]`;
+}
+
+function decisionForTrace(decision, includeContent) {
+  if (!decision) return decision;
+  const { raw, targetLabel, ...rest } = decision;
+  return {
+    ...rest,
+    targetLabel: targetLabel == null ? targetLabel : traceText(targetLabel, includeContent),
+  };
+}
+
+function plannedForTrace(planned, includeContent) {
+  if (!planned || typeof planned !== "object") return planned;
+  if (includeContent) return planned;
+  const summary = {};
+  for (const [key, value] of Object.entries(planned)) {
+    if (typeof value === "string") summary[key] = traceText(value, false);
+    else if (Array.isArray(value)) summary[key] = `[redacted array:${value.length}]`;
+    else if (value && typeof value === "object") summary[key] = "[redacted object]";
+    else summary[key] = value;
+  }
+  return summary;
+}
+
+function resolveTracePath(traceDir, traceId, appName) {
+  if (traceId !== undefined && !TRACE_ID_RE.test(traceId)) {
+    throw new Error("traceId may contain only letters, numbers, dot, underscore, and hyphen");
+  }
+  const runId = traceId ?? `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(appName).replace(/\W+/g, "")}`;
+  const resolvedDir = path.resolve(traceDir);
+  const tracePath = path.resolve(resolvedDir, `${runId}.jsonl`);
+  const relative = path.relative(resolvedDir, tracePath);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("resolved trace path escapes traceDir");
+  }
+  return { runId, traceDir: resolvedDir, tracePath };
+}
+
+export function pruneTraces(traceDir, { keep = 50 } = {}) {
+  if (!Number.isInteger(keep) || keep < 1) return;
+  if (!fs.existsSync(traceDir)) return;
+  const files = fs
+    .readdirSync(traceDir)
+    .filter((name) => name.endsWith(".jsonl"))
+    .map((name) => {
+      const filePath = path.join(traceDir, name);
+      return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  for (const file of files.slice(keep)) fs.rmSync(file.filePath, { force: true });
+}
 
 export async function runTask({
   driver,
@@ -184,60 +330,97 @@ export async function runTask({
   goal,
   dryRun = true,
   maxSteps = 30,
-  candidateMax = 40, // 候选上限：大日历树（42 个日格 + 弹层字段）需要调大
+  candidateMax = 40,
   allowedApps = DEFAULT_ALLOWED_APPS,
   thresholds,
   decide = jevDecide,
   emit = defaultEmit,
   traceDir = path.join(PROJECT_DIR, "runs"),
   traceId,
-  resources = {}, // { text, key, direction } 由 Planner 预先准备（Jev 不生成文本）
+  resources = {},
   constraints = "",
-  plan = "", // Planner（Codex 模型）给出的步骤计划：模型决定"做什么"，Jev 决定"点哪里"
+  plan = "",
   jevOptions = {},
-  verify, // 可选：完整 AX → boolean；提供后以此核验总目标
+  verify,
+  maxDurationMs = 300_000,
+  observeTimeoutMs = 15_000,
+  actionTimeoutMs = 15_000,
+  maxNoChangeRepeats = 2,
+  traceIncludeContent = false,
+  traceKeep = 50,
 }) {
-  const runId = traceId ?? `${new Date().toISOString().replace(/[:.]/g, "-")}-${appName.replace(/\W+/g, "")}`;
-  fs.mkdirSync(traceDir, { recursive: true });
-  const tracePath = path.join(traceDir, `${runId}.jsonl`);
-  const record = (entry) => fs.appendFileSync(tracePath, JSON.stringify({ ts: new Date().toISOString(), runId, ...entry }) + "\n");
+  const traceInfo = resolveTracePath(traceDir, traceId, appName);
+  const { runId, tracePath } = traceInfo;
+  fs.mkdirSync(traceInfo.traceDir, { recursive: true });
+  pruneTraces(traceInfo.traceDir, { keep: traceKeep });
+  const record = (entry) =>
+    fs.appendFileSync(tracePath, JSON.stringify({ ts: new Date().toISOString(), runId, ...entry }) + "\n");
 
   emit(`[jev-use] run=${runId} app=${appName} dryRun=${dryRun} goal=${goal}`);
-  record({ event: "start", appName, goal, dryRun, maxSteps, plan });
+  record({
+    event: "start",
+    appName,
+    goal: traceText(goal, traceIncludeContent),
+    dryRun,
+    maxSteps,
+    maxDurationMs,
+    plan: traceText(plan, traceIncludeContent),
+  });
 
-  await driver.bind(appName);
-  let observation = await driver.observe({ full: true });
-  const recentActions = [];
   const startedAt = Date.now();
+  const observe = async (options) =>
+    withTimeout(driver.observe(options), observeTimeoutMs, "observe accessibility state");
+
+  await withTimeout(driver.bind(appName), actionTimeoutMs, "bind application");
+  let observation = await observe({ full: true });
+  const recentActions = [];
+  let lastActionSignature = null;
+  let noChangeRepeatCount = 0;
 
   for (let step = 1; step <= maxSteps; step++) {
-    // Planner 可以直接注入确定性步骤（画布坐标点击/拖拽/输入），无需 Jev 判断；
-    // 需要判断"点哪个工具栏/面板元素"的步骤才交给 Jev。
-    const planned = typeof resources === "function" ? ((await resources(step, null)) ?? {}) : {};
-    if (planned.skipJev) {
-      // 旧的 Planner 通道没有可验证的目标/风险，不再绕过策略直接执行。
-      return finish(dryRun ? "dry_run" : "escalate", {
-        steps: step - 1, tracePath, planned,
-        message: "Planner 直接动作仅可预览；请在当前 Computer Use 调用中审查并执行，不计为 Jev 决策",
+    if (Date.now() - startedAt > maxDurationMs) {
+      return finish("stop", {
+        kind: "time_budget",
+        stepsExecuted: step - 1,
+        tracePath,
+        message: `超过总耗时上限 ${maxDurationMs}ms`,
         elapsedMs: Date.now() - startedAt,
       });
     }
-    if (verify && await verify(observation)) {
-      return finish("done", { steps: step - 1, tracePath, verified: true, elapsedMs: Date.now() - startedAt });
+
+    if (verify && (await verify(observation))) {
+      return finish("done", {
+        stepsExecuted: step - 1,
+        tracePath,
+        verified: true,
+        elapsedMs: Date.now() - startedAt,
+      });
     }
-    const stepGoal = planned.jevGoal ?? goal;
+
+    const stepResources = typeof resources === "function" ? ((await resources(step, null)) ?? {}) : resources;
+    if (stepResources.skipJev) {
+      return finish(dryRun ? "dry_run" : "escalate", {
+        stepsPlanned: dryRun ? 1 : step,
+        stepsExecuted: step - 1,
+        tracePath,
+        planned: plannedForTrace(stepResources, traceIncludeContent),
+        message: "Planner 直接动作不在 Jev 决策循环内执行；请使用 Workflow B 并显式检查策略",
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+
+    const stepGoal = stepResources.jevGoal ?? goal;
 
     let candidates = selectCandidates(parseAX(observation), stepGoal, { max: candidateMax });
-    // 观测不足以支撑决策时（例如上一动作返回的 diff 里没有可解析元素），换成完整树重试一次
-    if (candidates.length < 2) {
-      observation = await driver.observe({ full: true });
+    if (candidates.length === 0) {
+      observation = await observe({ full: true });
       candidates = selectCandidates(parseAX(observation), stepGoal, { max: candidateMax });
-      if (candidates.length < 2) {
+      if (candidates.length === 0) {
         record({ event: "no_candidates", step });
         return finish("escalate", {
-          steps: step - 1,
+          stepsExecuted: step - 1,
           tracePath,
-          message: "候选元素不足，无法决策",
+          message: "没有可操作的候选元素；应用可能没有暴露足够的 Accessibility 信息",
           elapsedMs: Date.now() - startedAt,
         });
       }
@@ -254,18 +437,32 @@ export async function runTask({
         candidates,
         context: buildContext(observation),
         recentActions,
-        constraints: [planned.jevPlan ?? "", plan ? `Plan (from planner): ${plan}` : "", constraints].filter(Boolean).join("\n"),
+        constraints: [stepResources.jevPlan ?? "", plan ? `Plan (from planner): ${plan}` : "", constraints]
+          .filter(Boolean)
+          .join("\n"),
         ...jevOptions,
       });
     } catch (err) {
       record({ event: "decide_error", step, message: err.message });
-      return { status: "error", step, message: err.message, tracePath };
+      return finish("error", {
+        stepsExecuted: step - 1,
+        tracePath,
+        message: err.message,
+        elapsedMs: Date.now() - startedAt,
+      });
     }
 
-    const invalidTarget = decision.targetIndex != null && !candidates.some(c => c.index === decision.targetIndex);
+    const invalidTarget = decision.targetIndex != null && !candidates.some((c) => c.index === decision.targetIndex);
     if (invalidTarget) {
-      return finish("escalate", { steps: step - 1, tracePath, message: "目标不在当前候选集中", elapsedMs: Date.now() - startedAt });
+      return finish("escalate", {
+        stepsExecuted: step - 1,
+        tracePath,
+        decision: decisionForTrace(decision, traceIncludeContent),
+        message: "目标不在当前候选集中",
+        elapsedMs: Date.now() - startedAt,
+      });
     }
+
     const gate = evaluatePolicy({ decision, app: appName, allowedApps, step, maxSteps, thresholds, dryRun });
     const target = decision.targetIndex != null ? `i${decision.targetIndex} (${decision.targetLabel ?? "?"})` : "—";
     const line =
@@ -273,86 +470,182 @@ export async function runTask({
       `conf=${fmt(decision.confidence)} risk=${fmt(decision.risk)} done=${fmt(decision.done)} → ${gate.verdict}` +
       (gate.reasons.length ? ` · ${gate.reasons.join("；")}` : "");
     emit(line);
-    record({ event: "step", step, candidates: candidates.length, decision: stripRaw(decision), gate });
+    record({
+      event: "step",
+      step,
+      candidates: candidates.length,
+      decision: decisionForTrace(decision, traceIncludeContent),
+      gate,
+    });
 
-    if (gate.verdict === "done" && (verify || stepGoal !== goal)) {
-      return finish("escalate", { steps: step - 1, tracePath, decision, message: "Jev 判断完成，但总目标尚未核验；请检查当前阶段", elapsedMs: Date.now() - startedAt });
-    }
     if (gate.verdict === "done") {
-      return finish("done", { steps: step - 1, tracePath, decision, gate, elapsedMs: Date.now() - startedAt });
+      if (verify) {
+        const verified = await verify(observation);
+        if (verified) {
+          return finish("done", {
+            stepsExecuted: step - 1,
+            tracePath,
+            decision: decisionForTrace(decision, traceIncludeContent),
+            gate,
+            verified: true,
+            elapsedMs: Date.now() - startedAt,
+          });
+        }
+        record({ event: "verify_mismatch", step });
+        return finish("escalate", {
+          stepsExecuted: step - 1,
+          tracePath,
+          decision: decisionForTrace(decision, traceIncludeContent),
+          gate,
+          message: "Jev 判断完成，但独立 verify 未确认目标状态",
+          elapsedMs: Date.now() - startedAt,
+        });
+      }
+      return finish("done_unverified", {
+        stepsExecuted: step - 1,
+        tracePath,
+        decision: decisionForTrace(decision, traceIncludeContent),
+        gate,
+        verified: false,
+        message: "Jev 判断完成，但调用方未提供独立 verify",
+        elapsedMs: Date.now() - startedAt,
+      });
     }
+
     if (gate.verdict !== "proceed") {
-      return finish(gate.verdict, { steps: step - 1, tracePath, decision, gate, elapsedMs: Date.now() - startedAt });
+      return finish(gate.verdict, {
+        stepsExecuted: step - 1,
+        tracePath,
+        decision: decisionForTrace(decision, traceIncludeContent),
+        gate,
+        elapsedMs: Date.now() - startedAt,
+      });
     }
+
+    const invalidResources = validateActionResources(decision, stepResources);
+    if (invalidResources) {
+      return finish("escalate", {
+        kind: "invalid_action_resources",
+        stepsExecuted: step - 1,
+        tracePath,
+        decision: decisionForTrace(decision, traceIncludeContent),
+        gate,
+        message: invalidResources,
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+
     if (dryRun) {
       return finish("dry_run", {
-        steps: 0,
+        stepsPlanned: 1,
+        stepsExecuted: 0,
         tracePath,
-        planned: { action: decision.action, targetIndex: decision.targetIndex, targetLabel: decision.targetLabel },
+        planned: {
+          action: decision.action,
+          targetIndex: decision.targetIndex,
+          targetLabel: traceText(decision.targetLabel, traceIncludeContent),
+        },
         gate,
         elapsedMs: Date.now() - startedAt,
       });
     }
 
     const tAct = Date.now();
-    // 参数既可以是一份静态配置，也可以是按步生成的回调（Planner 决定"做什么"，Jev 决定"点哪里"）
-    const stepResources = typeof resources === "function" ? ((await resources(step, decision)) ?? {}) : resources;
     try {
-      await executeAction(driver, decision, stepResources);
+      await withTimeout(executeAction(driver, decision, stepResources), actionTimeoutMs, `action ${decision.action}`);
     } catch (err) {
       record({ event: "action_error", step, message: err.message });
-      return finish("error", { steps: step, tracePath, message: `动作执行失败：${err.message}`, elapsedMs: Date.now() - startedAt });
+      return finish("error", {
+        stepsExecuted: step,
+        tracePath,
+        message: `动作执行失败：${err.message}`,
+        elapsedMs: Date.now() - startedAt,
+      });
     }
     const actMs = Date.now() - tAct;
 
     const previousObservation = observation;
-    observation = await driver.observe({ full: true });
+    try {
+      observation = await observe({ full: true });
+    } catch (err) {
+      record({ event: "observe_error", step, message: err.message });
+      return finish("error", {
+        stepsExecuted: step,
+        tracePath,
+        message: `动作后观察失败：${err.message}`,
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+
     const noChange = observation === previousObservation;
+    const signature = JSON.stringify([
+      decision.action,
+      decision.targetIndex,
+      stepResources.at,
+      stepResources.from,
+      stepResources.to,
+      stepResources.text,
+      stepResources.key,
+      stepResources.direction,
+    ]);
+    if (noChange && signature === lastActionSignature) noChangeRepeatCount += 1;
+    else noChangeRepeatCount = noChange ? 1 : 0;
+    lastActionSignature = signature;
+
     recentActions.push(`${decision.action} i${decision.targetIndex} → ${noChange ? "no change" : "changed"}`);
     emit(`         └ 动作 ${actMs}ms · ${noChange ? "界面无变化" : "界面已变化"}`);
     record({ event: "action", step, actMs, noChange, action: decision.action, targetIndex: decision.targetIndex });
+
+    if (noChangeRepeatCount >= maxNoChangeRepeats) {
+      return finish("escalate", {
+        kind: "repeated_no_change",
+        stepsExecuted: step,
+        tracePath,
+        message: "同一动作连续执行后界面仍无变化",
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
   }
 
-  if (verify && await verify(observation)) {
-    return finish("done", { steps: maxSteps, tracePath, verified: true, elapsedMs: Date.now() - startedAt });
+  if (verify && (await verify(observation))) {
+    return finish("done", {
+      stepsExecuted: maxSteps,
+      tracePath,
+      verified: true,
+      elapsedMs: Date.now() - startedAt,
+    });
   }
-  return finish("max_steps", { steps: maxSteps, tracePath, elapsedMs: Date.now() - startedAt });
+  return finish("max_steps", {
+    stepsExecuted: maxSteps,
+    tracePath,
+    elapsedMs: Date.now() - startedAt,
+  });
 
   function finish(status, extra) {
     record({ event: "finish", status, ...extra });
     emit(`[jev-use] 结束：${status} · 用时 ${(extra.elapsedMs / 1000).toFixed(1)}s · trace=${tracePath}`);
     return { status, ...extra };
   }
-}
 
-async function executeAction(driver, decision, resources) {
-  switch (decision.action) {
-    case "click_element":
-      if (Array.isArray(resources.at)) return driver.click(resources.at);
-      return driver.click(decision.targetIndex, resources.mouseButton ? { mouseButton: resources.mouseButton } : undefined);
-    case "click_at":
-      return driver.click(resources.at);
-    case "drag":
-      return driver.drag(resources.from, resources.to);
-    case "set_value":
-      return driver.setValue(decision.targetIndex, String(resources.text ?? ""));
-    case "type_text":
-      return driver.typeText(String(resources.text ?? ""));
-    case "press_key":
-      return driver.pressKey(String(resources.key ?? "Return"));
-    case "scroll":
-      return driver.scroll(decision.targetIndex, String(resources.direction ?? "down"), 1);
-    case "wait":
-      return sleep(500);
-    default:
-      throw new Error(`不支持的动作类型：${decision.action}`);
-  }
 }
 
 const fmt = (n) => (typeof n === "number" ? n.toFixed(2) : "n/a");
-const stripRaw = ({ raw, ...rest }) => rest;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function withTimeout(promise, ms, label = "operation") {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** 瞬时的基础设施错误（ScreenCaptureKit/无效参数）自动重试 */
 export async function withRetry(fn, { attempts = 3, delayMs = 350 } = {}) {
