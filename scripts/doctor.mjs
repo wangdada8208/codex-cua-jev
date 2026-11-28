@@ -274,7 +274,7 @@ function printReport(checks) {
     if (check.status === "warn" || check.status === "unknown") warn += 1;
     const icon = check.status === "ok" ? "✓" : check.status === "fail" ? "✗" : "?";
     console.log(`${icon} ${check.name}: ${check.detail}`);
-    if (check.fix) console.log(`  fix: ${check.fix}`);
+    if (check.fix && check.status !== "ok") console.log(`  fix: ${check.fix}`);
   }
   console.log(`\nsummary: ${checks.length} checks, ${fail} failed, ${warn} warnings or unknown`);
   return fail > 0 ? 1 : 0;
