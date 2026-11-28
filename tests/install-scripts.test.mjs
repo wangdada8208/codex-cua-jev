@@ -184,7 +184,23 @@ test(
       assert.equal(first.status, 0, `first install failed\nstdout:\n${first.stdout}\nstderr:\n${first.stderr}`);
       assert.ok(fs.existsSync(path.join(installDir, ".git")));
       assert.ok(fs.existsSync(path.join(installDir, "bridge/server.mjs")));
-      assert.ok(fs.existsSync(path.join(home, ".cursor/mcp.json")));
+      const homeFiles = [];
+      const collect = (dir) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          homeFiles.push(path.relative(home, full));
+          if (entry.isDirectory()) collect(full);
+        }
+      };
+      collect(home);
+      assert.ok(
+        fs.existsSync(path.join(home, ".cursor/mcp.json")),
+        `missing isolated Cursor config; HOME=${home}; files=${homeFiles.join(",") || "none"}
+stdout:
+${first.stdout}
+stderr:
+${first.stderr}`
+      );
       assert.match(first.stdout, /Installation Complete/);
 
       const second = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], { env, encoding: "utf8" });
