@@ -104,7 +104,7 @@ See [skill/references/agents-setup.md](skill/references/agents-setup.md) for fil
 Run the loop inside the Codex CUA JavaScript execution environment:
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const repoDir = "/path/to/codex-cua-jev";
 const jevLoop = await import(pathToFileURL(`${repoDir}/jev/loop.mjs`).href);

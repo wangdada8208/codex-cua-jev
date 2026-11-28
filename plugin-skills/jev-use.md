@@ -11,7 +11,7 @@ Use this skill for multi-step macOS GUI automation. The loop reads the accessibi
 Accessibility text and task context are sent to `https://api.typesafe.ai/v1/systemone`. Screenshots are not sent by this loop.
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const pluginDir = "__PLUGIN_DIR__";
 const jevLoop = await import(pathToFileURL(`${pluginDir}/jev/loop.mjs`).href);

@@ -54,7 +54,10 @@ normalize_repo_url() {
   local url="$1"
   url="${url%/}"
   url="${url%.git}"
-  printf '%s' "$url"
+  url="${url#ssh://git@github.com/}"
+  url="${url#git@github.com:}"
+  url="${url#https://github.com/}"
+  printf 'github.com/%s' "$url"
 }
 
 checkout_ref() {

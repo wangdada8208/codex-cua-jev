@@ -32,7 +32,7 @@ Workflow A is available by default. It uses the policy gate. Use it for multi-st
 First run a preview:
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const repoDir = "/path/to/codex-cua-jev";
 const jevLoop = await import(pathToFileURL(`${repoDir}/jev/loop.mjs`).href);
@@ -110,7 +110,7 @@ Element indices change when the window changes. Read the current tree before eve
 ### Direct action with an explicit policy check
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const repoDir = "/path/to/codex-cua-jev";
 const policy = await import(pathToFileURL(`${repoDir}/jev/policy.mjs`).href);

@@ -23,7 +23,7 @@ Use the element indices from the current accessibility tree. Do not reuse fixed 
 ## Act with an explicit policy check when needed
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const pluginDir = "__PLUGIN_DIR__";
 const policy = await import(pathToFileURL(`${pluginDir}/jev/policy.mjs`).href);

@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/s
 在 Codex CUA 的 JavaScript 运行环境中执行：
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const repoDir = "/path/to/codex-cua-jev";
 const jevLoop = await import(pathToFileURL(`${repoDir}/jev/loop.mjs`).href);

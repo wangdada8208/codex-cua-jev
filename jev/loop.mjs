@@ -371,8 +371,18 @@ export async function runTask({
   const observe = async (options) =>
     withTimeout(driver.observe(options), observeTimeoutMs, "observe accessibility state");
 
-  await withTimeout(driver.bind(appName), actionTimeoutMs, "bind application");
-  let observation = await observe({ full: true });
+  let observation;
+  try {
+    await withTimeout(driver.bind(appName), actionTimeoutMs, "bind application");
+    observation = await observe({ full: true });
+  } catch (err) {
+    return finish("error", {
+      stepsExecuted: 0,
+      tracePath,
+      message: `初始化或首次观察失败：${err.message}`,
+      elapsedMs: Date.now() - startedAt,
+    });
+  }
   const recentActions = [];
   let lastActionSignature = null;
   let noChangeRepeatCount = 0;
@@ -397,13 +407,23 @@ export async function runTask({
       });
     }
 
-    const stepResources = typeof resources === "function" ? ((await resources(step, null)) ?? {}) : resources;
+    let stepResources;
+    try {
+      stepResources = typeof resources === "function" ? ((await resources(step, null)) ?? {}) : resources;
+    } catch (err) {
+      return finish("error", {
+        stepsExecuted: step - 1,
+        tracePath,
+        message: `Planner resources 失败：${err.message}`,
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
     if (stepResources.skipJev) {
       return finish(dryRun ? "dry_run" : "escalate", {
         stepsPlanned: dryRun ? 1 : step,
         stepsExecuted: step - 1,
         tracePath,
-        planned: plannedForTrace(stepResources, traceIncludeContent),
+        planned: stepResources,
         message: "Planner 直接动作不在 Jev 决策循环内执行；请使用 Workflow B 并显式检查策略",
         elapsedMs: Date.now() - startedAt,
       });
@@ -457,7 +477,7 @@ export async function runTask({
       return finish("escalate", {
         stepsExecuted: step - 1,
         tracePath,
-        decision: decisionForTrace(decision, traceIncludeContent),
+        decision,
         message: "目标不在当前候选集中",
         elapsedMs: Date.now() - startedAt,
       });
@@ -485,7 +505,7 @@ export async function runTask({
           return finish("done", {
             stepsExecuted: step - 1,
             tracePath,
-            decision: decisionForTrace(decision, traceIncludeContent),
+            decision,
             gate,
             verified: true,
             elapsedMs: Date.now() - startedAt,
@@ -495,7 +515,7 @@ export async function runTask({
         return finish("escalate", {
           stepsExecuted: step - 1,
           tracePath,
-          decision: decisionForTrace(decision, traceIncludeContent),
+          decision,
           gate,
           message: "Jev 判断完成，但独立 verify 未确认目标状态",
           elapsedMs: Date.now() - startedAt,
@@ -504,7 +524,7 @@ export async function runTask({
       return finish("done_unverified", {
         stepsExecuted: step - 1,
         tracePath,
-        decision: decisionForTrace(decision, traceIncludeContent),
+        decision,
         gate,
         verified: false,
         message: "Jev 判断完成，但调用方未提供独立 verify",
@@ -516,7 +536,7 @@ export async function runTask({
       return finish(gate.verdict, {
         stepsExecuted: step - 1,
         tracePath,
-        decision: decisionForTrace(decision, traceIncludeContent),
+        decision,
         gate,
         elapsedMs: Date.now() - startedAt,
       });
@@ -528,7 +548,7 @@ export async function runTask({
         kind: "invalid_action_resources",
         stepsExecuted: step - 1,
         tracePath,
-        decision: decisionForTrace(decision, traceIncludeContent),
+        decision,
         gate,
         message: invalidResources,
         elapsedMs: Date.now() - startedAt,
@@ -543,7 +563,7 @@ export async function runTask({
         planned: {
           action: decision.action,
           targetIndex: decision.targetIndex,
-          targetLabel: traceText(decision.targetLabel, traceIncludeContent),
+          targetLabel: decision.targetLabel,
         },
         gate,
         elapsedMs: Date.now() - startedAt,
@@ -622,9 +642,13 @@ export async function runTask({
   });
 
   function finish(status, extra) {
-    record({ event: "finish", status, ...extra });
-    emit(`[jev-use] 结束：${status} · 用时 ${(extra.elapsedMs / 1000).toFixed(1)}s · trace=${tracePath}`);
-    return { status, ...extra };
+    const elapsedMs = extra.elapsedMs ?? Date.now() - startedAt;
+    const recorded = { ...extra, elapsedMs };
+    if (recorded.decision) recorded.decision = decisionForTrace(recorded.decision, traceIncludeContent);
+    if (recorded.planned) recorded.planned = plannedForTrace(recorded.planned, traceIncludeContent);
+    record({ event: "finish", status, ...recorded });
+    emit(`[jev-use] 结束：${status} · 用时 ${(elapsedMs / 1000).toFixed(1)}s · trace=${tracePath}`);
+    return { status, ...extra, elapsedMs };
   }
 
 }

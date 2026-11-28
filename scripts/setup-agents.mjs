@@ -87,7 +87,7 @@ export function installSkillTo(targetDir) {
 }
 
 function commandExists(command) {
-  const result = spawnSync(command, ["--version"], { stdio: "ignore" });
+  const result = spawnSync(command, ["--version"], { stdio: "ignore", timeout: 2_000 });
   return !result.error;
 }
 
@@ -123,12 +123,25 @@ function tomlString(value) {
 
 function configureCodexToml(filePath) {
   const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
-  if (existing.includes(`[mcp_servers.${SERVER_NAME}]`)) return;
-  const block =
-    `\n[mcp_servers.${SERVER_NAME}]\n` +
-    `command = "${tomlString(NODE_BIN)}"\n` +
-    `args = ["${tomlString(BRIDGE_PATH)}"]\n`;
-  writeTextAtomic(filePath, existing + block);
+  const header = `[mcp_servers.${SERVER_NAME}]`;
+  const block = `${header}\ncommand = "${tomlString(NODE_BIN)}"\nargs = ["${tomlString(BRIDGE_PATH)}"]\n`;
+  const lines = existing.split("\n");
+  const start = lines.findIndex((line) => line.trim() === header);
+  if (start === -1) {
+    const prefix = existing && !existing.endsWith("\n") ? `${existing}\n` : existing;
+    writeTextAtomic(filePath, `${prefix}${existing ? "\n" : ""}${block}`);
+    return;
+  }
+
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].trimStart().startsWith("[")) {
+      end = i;
+      break;
+    }
+  }
+  const next = [...lines.slice(0, start), ...block.trimEnd().split("\n"), ...lines.slice(end)];
+  writeTextAtomic(filePath, next.join("\n"));
 }
 
 function wants(targetAgent, ...names) {

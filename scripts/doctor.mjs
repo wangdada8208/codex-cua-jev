@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { getResolvedPaths, validatePaths } from "../bridge/detect-paths.mjs";
 import { loadConfiguredApiKey, userEnvFile } from "../bridge/env.mjs";
 
@@ -280,6 +280,10 @@ function printReport(checks) {
   return fail > 0 ? 1 : 0;
 }
 
-const probe = !process.argv.includes("--no-probe");
-const checks = await runDoctor({ probe });
-process.exit(printReport(checks));
+const isMain =
+  typeof process !== "undefined" && process.argv?.[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  const probe = !process.argv.includes("--no-probe");
+  const checks = await runDoctor({ probe });
+  process.exit(printReport(checks));
+}
