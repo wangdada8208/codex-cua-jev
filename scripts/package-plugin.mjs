@@ -3,15 +3,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { userEnvFile } from "../bridge/env.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
+const PACKAGE_JSON = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
 
 const targetDir =
   process.env.MINIMAX_PLUGINS_DIR ||
   path.join(os.homedir(), ".minimax/plugins/codex-computer-use");
 
 console.log(`[Package Plugin] Target directory: ${targetDir}`);
+
+if (fs.existsSync(path.join(targetDir, ".env.local"))) {
+  console.error(`\n[Package Plugin] Refusing to package because a plaintext key file already exists at:`);
+  console.error(`  ${path.join(targetDir, ".env.local")}`);
+  console.error(`Move it to ${userEnvFile()} with mode 600, delete the copy in the plugin directory, then rerun.`);
+  process.exit(1);
+}
 
 fs.mkdirSync(path.join(targetDir, ".minimax-plugin"), { recursive: true });
 fs.mkdirSync(path.join(targetDir, "bridge"), { recursive: true });
@@ -22,41 +31,63 @@ fs.mkdirSync(path.join(targetDir, "skills/jev-use"), { recursive: true });
 function copyFile(relSrc, relDst = relSrc) {
   const src = path.join(REPO_ROOT, relSrc);
   const dst = path.join(targetDir, relDst);
-  if (fs.existsSync(src)) {
-    fs.copyFileSync(src, dst);
-    console.log(`  ✓ Copied ${relSrc} -> ${relDst}`);
-  } else {
-    console.warn(`  ! Warning: ${src} not found, skipped.`);
-  }
+  if (!fs.existsSync(src)) throw new Error(`required source file is missing: ${src}`);
+  fs.copyFileSync(src, dst);
+  console.log(`  ✓ Copied ${relSrc} -> ${relDst}`);
 }
 
 function copyDir(relSrc, relDst = relSrc) {
   const src = path.join(REPO_ROOT, relSrc);
   const dst = path.join(targetDir, relDst);
-  if (fs.existsSync(src)) {
-    fs.cpSync(src, dst, { recursive: true });
-    console.log(`  ✓ Copied dir ${relSrc} -> ${relDst}`);
-  }
+  if (!fs.existsSync(src)) throw new Error(`required source directory is missing: ${src}`);
+  fs.cpSync(src, dst, { recursive: true });
+  console.log(`  ✓ Copied dir ${relSrc} -> ${relDst}`);
 }
 
 copyFile("bridge/server.mjs");
 copyFile("bridge/detect-paths.mjs");
+copyFile("bridge/elicitation.mjs");
+copyFile("bridge/env.mjs");
 copyDir("jev");
+copyFile(".env.example");
 
-if (fs.existsSync(path.join(REPO_ROOT, ".env.local"))) {
-  copyFile(".env.local");
+function copyIconIfPresent(source, targetName) {
+  if (!source || !fs.existsSync(source)) return false;
+  fs.copyFileSync(source, path.join(targetDir, targetName));
+  return true;
 }
+
+function prepareIcons() {
+  const home = os.homedir();
+  const builtinIcon = path.join(
+    home,
+    ".minimax/.builtin-skills/plugin-creator/assets/category-icons/productivity/productivity-1.png"
+  );
+  const builtinDarkIcon = path.join(
+    home,
+    ".minimax/.builtin-skills/plugin-creator/assets/category-icons-dark/productivity/productivity-1.png"
+  );
+
+  const fields = {};
+  const targetIcon = path.join(targetDir, "icon.png");
+  const targetDarkIcon = path.join(targetDir, "icon-dark.png");
+
+  if (fs.existsSync(targetIcon) || copyIconIfPresent(builtinIcon, "icon.png")) fields.icon = "icon.png";
+  if (fs.existsSync(targetDarkIcon) || copyIconIfPresent(builtinDarkIcon, "icon-dark.png")) fields.darkIcon = "icon-dark.png";
+  return fields;
+}
+
+const iconFields = prepareIcons();
 
 const pluginJson = {
   schemaVersion: 1,
   name: "codex-computer-use",
   displayName: "Codex Computer Use",
-  version: "1.1.0",
+  version: PACKAGE_JSON.version,
   description:
-    "Offline native macOS Computer Use runtime via Codex CUA and TypeSafe Jev decision loop.",
+    "Native macOS Computer Use through Codex CUA. The Jev decision loop sends accessibility text to TypeSafe System One.",
   author: "wangdada8208",
-  icon: "icon.png",
-  darkIcon: "icon-dark.png",
+  ...iconFields,
   category: "Productivity",
   exampleQueries: [
     "Open Calculator and calculate 125 * 8",
@@ -82,9 +113,9 @@ const serversMcpJson = {
   mcpServers: {
     "codex-computer-use": {
       type: "stdio",
-      command: "node",
-      args: ["./bridge/server.mjs"],
-      description: "Codex CUA MCP stdio server with auto-elicitation and cursor cleanup.",
+      command: process.execPath,
+      args: [path.join(targetDir, "bridge/server.mjs")],
+      description: "Codex CUA MCP stdio server with configurable elicitation and cursor cleanup.",
       timeout: 60000,
     },
   },
@@ -96,44 +127,59 @@ fs.writeFileSync(
 );
 console.log("  ✓ Generated servers.mcp.json");
 
-function writeSkillWithExactName(targetRelPath, exactName, description) {
+function writePluginSkill(sourceRelPath, targetRelPath) {
+  const src = path.join(REPO_ROOT, sourceRelPath);
   const dst = path.join(targetDir, targetRelPath);
-  const src = path.join(REPO_ROOT, "skill/SKILL.md");
-  let content = fs.existsSync(src) ? fs.readFileSync(src, "utf8") : "";
-  content = content.replace(/^name:\s*.+$/m, `name: ${exactName}`);
-  if (description) {
-    content = content.replace(/^description:\s*\|?\n(?:\s+.*\n)*/m, `description: |\n  ${description}\n`);
-  }
+  if (!fs.existsSync(src)) throw new Error(`required skill template is missing: ${src}`);
+  const content = fs.readFileSync(src, "utf8").replaceAll("__PLUGIN_DIR__", targetDir);
   fs.writeFileSync(dst, content);
-  console.log(`  ✓ Generated skill ${targetRelPath} with name: ${exactName}`);
+  console.log(`  ✓ Generated skill ${targetRelPath}`);
 }
 
-writeSkillWithExactName(
-  "skills/codex-computer-use/SKILL.md",
-  "codex-computer-use",
-  "使用本机 Codex 官方原生 Computer Use 控制 macOS 桌面软件与 GUI，配合 Jev 自动决策。"
-);
-writeSkillWithExactName(
-  "skills/jev-use/SKILL.md",
-  "jev-use",
-  "用 Jev 模型根据界面文字智能选择下一步动作，由 Codex Computer Use 执行并核验。"
-);
+writePluginSkill("plugin-skills/codex-computer-use.md", "skills/codex-computer-use/SKILL.md");
+writePluginSkill("plugin-skills/jev-use.md", "skills/jev-use/SKILL.md");
 
-const iconSource = path.join(os.homedir(), ".minimax/plugins/codex-computer-use/icon.png");
-const iconDarkSource = path.join(os.homedir(), ".minimax/plugins/codex-computer-use/icon-dark.png");
-const builtinIconSource = path.join(os.homedir(), ".minimax/.builtin-skills/plugin-creator/assets/category-icons/productivity/productivity-1.png");
-const builtinDarkSource = path.join(os.homedir(), ".minimax/.builtin-skills/plugin-creator/assets/category-icons-dark/productivity/productivity-1.png");
+function validatePackage() {
+  const requiredFiles = [
+    ".minimax-plugin/plugin.json",
+    "servers.mcp.json",
+    "bridge/server.mjs",
+    "bridge/detect-paths.mjs",
+    "bridge/elicitation.mjs",
+    "bridge/env.mjs",
+    "jev/decide.mjs",
+    "jev/loop.mjs",
+    "jev/policy.mjs",
+    "skills/codex-computer-use/SKILL.md",
+    "skills/jev-use/SKILL.md",
+    ".env.example",
+  ];
+  const missing = requiredFiles.filter((file) => !fs.existsSync(path.join(targetDir, file)));
+  if (missing.length) throw new Error(`package integrity check failed; missing: ${missing.join(", ")}`);
 
-if (fs.existsSync(iconSource)) {
-  fs.copyFileSync(iconSource, path.join(targetDir, "icon.png"));
-  fs.copyFileSync(iconDarkSource, path.join(targetDir, "icon-dark.png"));
-  console.log("  ✓ Preserved existing icons in plugin root");
-} else if (fs.existsSync(builtinIconSource)) {
-  fs.copyFileSync(builtinIconSource, path.join(targetDir, "icon.png"));
-  fs.copyFileSync(builtinDarkSource, path.join(targetDir, "icon-dark.png"));
-  console.log("  ✓ Installed default icons from built-in asset pool");
+  const manifest = JSON.parse(fs.readFileSync(path.join(targetDir, ".minimax-plugin/plugin.json"), "utf8"));
+  if (manifest.version !== PACKAGE_JSON.version) throw new Error("plugin manifest version does not match package.json");
+  for (const field of ["icon", "darkIcon"]) {
+    if (manifest[field] && !fs.existsSync(path.join(targetDir, manifest[field]))) {
+      throw new Error(`manifest references missing icon: ${manifest[field]}`);
+    }
+  }
+
+  for (const skill of manifest.skills) {
+    const content = fs.readFileSync(path.join(targetDir, skill), "utf8");
+    if (content.includes("/path/to/codex-cua-jev") || content.includes("__PLUGIN_DIR__")) {
+      throw new Error(`skill placeholder was not replaced in ${skill}`);
+    }
+  }
+
+  if (fs.existsSync(path.join(targetDir, ".env.local"))) {
+    throw new Error("plaintext .env.local must not be present in the packaged plugin");
+  }
 }
 
-console.log("\n[Success] MiniMax Code plugin successfully packaged and deployed to:");
+validatePackage();
+
+console.log("\n[Success] MiniMax Code plugin successfully packaged and validated at:");
 console.log(`  ${targetDir}`);
-console.log("\nYou can now open MiniMax Code and type @ in the chat to use it.");
+console.log("\nNo plaintext .env.local was copied. Configure TYPESAFE_API_KEY in your environment or in:");
+console.log(`  ${userEnvFile()}`);

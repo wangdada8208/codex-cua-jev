@@ -1,205 +1,44 @@
-# Universal Agent Installation Guide for codex-cua-jev
+# Universal agent installation guide
 
-This guide provides automated installation methods for every major AI coding agent.
-
-## Universal One-Line Terminal Command
-
-Run this single command in your macOS terminal. It automatically detects all installed agents and configures them.
+Use the release-tagged installer on macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
 ```
 
-The script clones the repository into `~/.codex-cua-jev`, configures MCP servers, registers skills, and builds plugins.
-
----
-
-## One-Click Agent Prompts
-
-You can also paste the exact prompt block below into any AI agent. The agent will run the installation autonomously.
-
-### 1. Claude Code
-
-Paste this prompt directly into Claude Code:
-
-```text
-Please install codex-cua-jev for me. Run this command:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- claude
-Then check if TYPESAFE_API_KEY is present in ~/.codex-cua-jev/.env.local or the environment. Guide me to set it if missing. Verify by listing running macOS apps via the codex-computer-use MCP tool.
-```
-
-Or run the manual CLI command:
+Configure one agent instead of every detected agent:
 
 ```bash
-claude mcp add codex-computer-use -- node "$HOME/.codex-cua-jev/bridge/server.mjs"
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
 ```
 
----
-
-### 2. Cursor
-
-Paste this prompt directly into Cursor Composer or Chat:
+Replace `cursor` with one of these targets:
 
 ```text
-Please set up codex-cua-jev for Cursor. Run:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- cursor
-Ensure ~/.cursor/mcp.json contains the codex-computer-use entry pointing to ~/.codex-cua-jev/bridge/server.mjs.
+claude, cursor, minimax, mavis, codex, windsurf, roo, cline,
+zed, zcode, pi, picode, opencode, devin, antigravity
 ```
 
-Or verify your `~/.cursor/mcp.json` file:
+The installer uses the pinned `v1.1.0` ref by default. It does not delete a non-empty directory that it did not create. Set `CODEX_CUA_JEV_REF` only when you intentionally want another tag, branch, or commit. Set `CODEX_CUA_JEV_REPO` only for a controlled mirror or local test repository.
 
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-
----
-
-### 3. MiniMax Code / Mavis
-
-Paste this prompt directly into MiniMax Code:
-
-```text
-请帮我安装 codex-cua-jev 插件。在终端运行：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- minimax
-运行后确认 ~/.minimax/plugins/codex-computer-use 插件包已生成，并在会话中测试是否可以通过 @ 呼出 Codex Computer Use。
-```
-
-Or run the packaging command directly in the repository:
+After installation, run the doctor check:
 
 ```bash
-node ~/.codex-cua-jev/scripts/package-plugin.mjs
+node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
 ```
 
----
+## Agent prompts
 
-### 4. Codex CLI
-
-Paste this prompt directly into Codex:
+You can paste this prompt into a supported agent:
 
 ```text
-Install codex-cua-jev MCP server into ~/.codex/config.toml. Run:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- codex
-Confirm [mcp_servers.codex-computer-use] is present in ~/.codex/config.toml.
+Install codex-cua-jev with the release-tagged installer:
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- TARGET
+Replace TARGET with this agent's target name. Then run the doctor script and report any failed check without changing my real home directory unless I approve it.
 ```
 
----
+Use the detailed file matrix in [../skill/references/agents-setup.md](../skill/references/agents-setup.md) when manual configuration is necessary.
 
-### 5. Windsurf
+## Permission mode
 
-Paste this prompt directly into Cascade:
-
-```text
-Please set up codex-cua-jev for Windsurf. Run:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- windsurf
-Confirm ~/.codeium/windsurf/mcp_config.json contains codex-computer-use.
-```
-
----
-
-### 6. Roo Code / Cline (VS Code Extension)
-
-Add to `cline_mcp_settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-
----
-
-### 7. OpenCode
-
-Add to `opencode.json`:
-
-```json
-{
-  "mcp": {
-    "codex-computer-use": {
-      "type": "local",
-      "command": ["node", "/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-
----
-
-### 8. Zed Editor
-
-Add to `~/.config/zed/settings.json`:
-
-```json
-{
-  "context_servers": {
-    "codex-computer-use": {
-      "command": {
-        "path": "node",
-        "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-      }
-    }
-  }
-}
-```
-
----
-
-### 9. ZCode (Z.ai / Zhipu ADE)
-
-Paste this prompt directly into ZCode:
-
-```text
-Please configure codex-cua-jev for ZCode. Run:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- zcode
-Confirm ~/.zcode/mcp.json contains the codex-computer-use server configuration.
-```
-
-Or configure `~/.zcode/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-
----
-
-### 10. PiCode (Pi Coding Agent)
-
-Paste this prompt directly into Pi:
-
-```text
-Please set up codex-cua-jev for Pi. Run:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- pi
-Verify that ~/.pi/agent/skills/codex-cua-jev/SKILL.md is installed and ~/.pi/agent/mcp.json has codex-computer-use registered.
-```
-
-Or configure `~/.pi/agent/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
+The bridge accepts runtime permission prompts by default. To change that behavior, set `CODEX_CUA_ELICITATION_MODE` to `forward` or `deny` before the agent starts the MCP server. The default is `auto-accept`. The upstream child uses an environment allowlist; extra variables must be named in `CODEX_CUA_ENV_ALLOWLIST`.

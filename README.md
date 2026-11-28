@@ -1,238 +1,144 @@
 # codex-cua-jev
 
-Bridge OpenAI Codex's official native macOS Computer Use runtime to any AI agent without requiring an OpenAI account. Combine it with TypeSafe's Jev model for precise accessibility-tree decisions.
+Bridge OpenAI Codex's native macOS Computer Use runtime to MCP-compatible AI agents. Use TypeSafe Jev to choose actions from the macOS Accessibility tree instead of guessing screen coordinates.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS](https://img.shields.io/badge/Platform-macOS-lightgrey.svg)](https://apple.com/macos)
 
-[中文说明 (README_zh.md)](README_zh.md) | [Universal Agent Guide](docs/universal-agent-guide.md)
+[中文说明](README_zh.md) | [Universal Agent Guide](docs/universal-agent-guide.md)
 
-## Why This Exists
+## What it does
 
-Most desktop Computer Use agents stream full-screen screenshots to vision models. This approach consumes millions of tokens and frequently hallucinates pixel coordinates.
+- Starts the local Codex Computer Use runtime as an MCP stdio server.
+- Handles the runtime's `elicitation/create` permission messages.
+- Cleans up the cursor overlay when the bridge exits.
+- Provides a Jev decision loop with a deterministic policy gate.
+- Installs agent configuration and skills for supported agents.
 
-OpenAI Codex includes a high-performance local runtime (`cua_node` and `Codex Computer Use.app`). This runtime operates directly on macOS Accessibility (AX) trees and native events. It works completely offline on your Mac without login.
+The Codex runtime runs locally. The Jev decision loop is not offline. It sends the goal, accessibility text, candidate labels, constraints, and recent actions to `https://api.typesafe.ai/v1/systemone`. It does not send screenshots.
 
-However, standard MCP clients cannot use it directly. The runtime triggers an internal confirmation protocol (`elicitation/create`) that causes third-party clients to hang. Additionally, interrupting a session leaves an orphaned visual cursor overlay on screen.
+## Default permission behavior
 
-`codex-cua-jev` solves both problems:
-1. **Transparent Protocol Bridge**: Automatically handles internal permission handshakes and registers cleanup hooks to prevent stuck cursor overlays.
-2. **TypeSafe Jev Decision Engine**: Replaces coordinate guessing with calibrated element selection directly on the AX tree.
-3. **Universal Agent Skill & Plugin**: Compatible with Claude Code, Cursor, MiniMax Code, ZCode, PiCode, Codex, Windsurf, OpenCode, Roo Code, and Zed.
+The bridge uses `CODEX_CUA_ELICITATION_MODE=auto-accept` by default. This mode accepts every runtime permission prompt so the integration works without extra setup.
 
-## Architecture
+You can change the mode before starting the MCP server:
 
+```bash
+export CODEX_CUA_ELICITATION_MODE=forward   # forward prompts to the MCP client
+export CODEX_CUA_ELICITATION_MODE=deny      # decline every prompt
+export CODEX_CUA_ELICITATION_MODE=auto-accept
 ```
-[ AI Agent ] (Claude Code / Cursor / MiniMax / ZCode / PiCode / OpenCode)
-     │
-     ▼ (Standard MCP stdio)
-[ bridge/server.mjs ]
-     │  ├── Auto-accepts elicitation prompts
-     │  └── Cleans up cursor overlay on shutdown
-     ▼
-[ Codex CUA Runtime ] (cua_node / SkyComputerUseService)
-     │
-     ├── Reads macOS Accessibility Tree
-     └── Dispatches native clicks and keyboard events
-            ▲
-            │ Selects actionable element & evaluates risk
-[ TypeSafe Jev System One ] (api.typesafe.ai)
+
+In `forward` mode, the bridge declines the prompt if the MCP client does not declare elicitation support. Restart the agent or MCP server after changing the setting.
+
+The bridge does not pass the parent process environment to the upstream runtime. It uses a small allowlist. To pass an additional variable, name it explicitly:
+
+```bash
+export CODEX_CUA_ENV_ALLOWLIST="EXTRA_NAME,ANOTHER_NAME"
 ```
 
 ## Prerequisites
 
 - macOS 14 Sonoma or newer.
-- Desktop ChatGPT.app installed in `/Applications/ChatGPT.app`.
+- Desktop ChatGPT.app and Codex Computer Use.app.
 - Node.js 20 or newer.
-- Accessibility permission granted in `System Settings > Privacy & Security > Accessibility`.
-- TypeSafe API key from [console.typesafe.ai](https://console.typesafe.ai/keys) (set as `TYPESAFE_API_KEY`).
+- Accessibility permission for the terminal or agent that starts the bridge.
+- A TypeSafe API key from [console.typesafe.ai](https://console.typesafe.ai/keys).
 
----
-
-## Universal One-Line Terminal Installer
-
-Run this single command in your macOS terminal to configure all installed agents on your machine at once:
+Store the key in the user key file instead of a plugin directory:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash
+mkdir -p "$HOME/Library/Application Support/codex-cua-jev"
+printf 'TYPESAFE_API_KEY=%s\n' 'your_key' > "$HOME/Library/Application Support/codex-cua-jev/.env"
+chmod 600 "$HOME/Library/Application Support/codex-cua-jev/.env"
 ```
 
-The script automatically detects installed agents, clones the repository to `~/.codex-cua-jev`, registers MCP servers, installs skills, and builds the MiniMax plugin.
+You can also export `TYPESAFE_API_KEY`. Repository-local `.env.local` remains supported for development. Do not copy it into a plugin directory.
 
----
+## Install from a release tag
 
-## Supported Agents & Direct Setup
+The installer pins the installation to a git ref. The default ref is `v1.1.0`.
 
-### 1. Claude Code
-Run the registration command:
 ```bash
-claude mcp add codex-computer-use -- node "$HOME/.codex-cua-jev/bridge/server.mjs"
-```
-Or paste this prompt directly into Claude Code:
-```text
-Please install codex-cua-jev for me:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- claude
-Then check if TYPESAFE_API_KEY is present in ~/.codex-cua-jev/.env.local and verify by listing running macOS apps via the codex-computer-use tool.
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
 ```
 
-### 2. Cursor
-Add to `~/.cursor/mcp.json`:
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-Or paste this prompt into Cursor Composer:
-```text
-Please configure codex-cua-jev for Cursor:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- cursor
-```
+The installer refuses to overwrite a non-empty directory that it did not create. It checks the existing git remote before updating. It stops when `git fetch` or checkout fails.
 
-### 3. MiniMax Code / Mavis (Native Plugin)
-Package and deploy as a native local plugin:
+Use these settings to override the defaults:
+
 ```bash
-npm run package-plugin
-```
-Once installed, typing `@` in MiniMax Code reveals `Codex Computer Use` and `@jev-use`.
-Prompt for MiniMax Code:
-```text
-请帮我安装 codex-cua-jev 插件：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- minimax
+export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
+export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
 ```
 
-### 4. ZCode (Z.ai / 智谱 ADE)
-Configure in `~/.zcode/mcp.json`:
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-Prompt for ZCode:
-```text
-Please configure codex-cua-jev for ZCode:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- zcode
+After installation, run:
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
+node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 ```
 
-### 5. PiCode (Pi Coding Agent)
-Configure in `~/.pi/agent/mcp.json` and install skill to `~/.pi/agent/skills/codex-cua-jev`:
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
-Prompt for Pi:
-```text
-Please set up codex-cua-jev for Pi:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/main/scripts/install.sh | bash -s -- pi
-```
+## Agent support matrix
 
-### 6. Codex CLI
-Append to `~/.codex/config.toml`:
-```toml
-[mcp_servers.codex-computer-use]
-command = "node"
-args = ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-```
+The setup script writes configuration with the absolute path of the current Node executable. Automatic configuration means the repository implements the writer and offline tests cover the file format. It does not mean that the agent's current GUI integration was verified on a real Mac.
 
-### 7. Windsurf (Codeium)
-Add to `~/.codeium/windsurf/mcp_config.json`:
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
+| Agent | Target | Automatic configuration |
+|---|---|---|
+| Claude Code | `claude` | Yes, through `claude mcp add -s user` |
+| Cursor | `cursor` | Yes |
+| MiniMax Code / Mavis | `minimax` or `mavis` | Yes, as a local plugin |
+| Codex CLI | `codex` | Yes |
+| Windsurf | `windsurf` | Yes |
+| Roo Code / Cline | `roo` or `cline` | Yes |
+| Zed | `zed` | Yes |
+| ZCode | `zcode` | Yes |
+| PiCode | `pi` or `picode` | Yes |
+| OpenCode | `opencode` | Yes |
+| Devin | `devin` | Yes |
+| Antigravity | `antigravity` | Yes, using `~/.gemini/config/mcp_config.json` |
+
+Configure one agent explicitly:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
 ```
 
-### 8. Roo Code / Cline (VS Code)
-Add to `cline_mcp_settings.json`:
-```json
-{
-  "mcpServers": {
-    "codex-computer-use": {
-      "command": "node",
-      "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
+See [skill/references/agents-setup.md](skill/references/agents-setup.md) for file paths and manual examples.
 
-### 9. OpenCode
-Add to `opencode.json`:
-```json
-{
-  "mcp": {
-    "codex-computer-use": {
-      "type": "local",
-      "command": ["node", "/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-    }
-  }
-}
-```
+## Use the automation loop
 
-### 10. Zed Editor
-Add to `~/.config/zed/settings.json`:
-```json
-{
-  "context_servers": {
-    "codex-computer-use": {
-      "command": {
-        "path": "node",
-        "args": ["/Users/USER/.codex-cua-jev/bridge/server.mjs"]
-      }
-    }
-  }
-}
-```
-
----
-
-## Usage in Agent Scripts
-
-Run the autonomous loop inside CUA's JavaScript execution environment:
+Run the loop inside the Codex CUA JavaScript execution environment:
 
 ```javascript
-import { pathToFileURL } from "node:url";
+const { pathToFileURL } = await import("node:url");
 
 const repoDir = "/path/to/codex-cua-jev";
 const jevLoop = await import(pathToFileURL(`${repoDir}/jev/loop.mjs`).href);
 
-const result = await jevLoop.runTask({
+const preview = await jevLoop.runTask({
   driver: jevLoop.createCuaDriver(cua),
   appName: "Calculator",
   goal: "calculate 125 * 8",
-  dryRun: false,
+  dryRun: true,
   maxSteps: 5,
 });
-
-nodeRepl.write(result);
+nodeRepl.write(preview);
 ```
 
-## Safety and Guardrails
+Run with `dryRun: false` only after the user approves the preview. Pass `verify` when the task has a visible end state. If `verify` is absent, a model-reported completion is returned as `done_unverified`.
 
-The policy gate (`jev/policy.mjs`) stops for confirmation whenever:
-- An operation targets deletion, payment, authentication, or sharing.
-- Jev risk score is elevated (`risk >= 0.2`).
-- The target application is outside the allowed list.
+## Safety boundaries
+
+Workflow A, the autonomous Jev loop, runs the policy gate. Workflow B, direct control, remains available for user-supervised actions but does not automatically run the policy gate. The skill shows how to call `evaluatePolicy()` before a direct action.
+
+The policy gate stops or asks for confirmation for deletion, sending, payment, authorization, sharing, installation, system settings, missing action parameters, repeated no-change actions, low confidence, disallowed applications, and budget exhaustion.
+
+## Runtime compatibility
+
+The bridge depends on private file layout and environment settings inside ChatGPT.app and Codex Computer Use.app. No real-device compatibility matrix is bundled yet. Run `npm run doctor` on macOS to record the detected versions and probe the runtime.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE](LICENSE).

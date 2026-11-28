@@ -1,0 +1,41 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  offline-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node-version: [20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm test
+      - run: bash -n scripts/install.sh
+      - name: Check every JavaScript module
+        run: for file in bridge/*.mjs jev/*.mjs scripts/*.mjs tests/*.mjs tests/helpers/*.mjs; do node --check "$file"; done
+      - run: npm pack --dry-run
+      - name: Check installer with macOS bash 3.2
+        if: runner.os == 'macOS'
+        run: /bin/bash -n scripts/install.sh
+      - name: Validate doctor JSON output on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set +e
+          npm run --silent doctor -- --json --no-probe > doctor-report.json
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
+            echo "doctor exited with unexpected code $code"
+            exit 1
+          fi
+          node -e 'const fs=require("fs"); const report=JSON.parse(fs.readFileSync("doctor-report.json","utf8")); if (!Array.isArray(report.checks) || !report.summary) process.exit(1); console.log(`doctor json ok: ${report.summary.total} checks`);'

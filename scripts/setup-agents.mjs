@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,211 +7,314 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
-const HOME = os.homedir();
+const HOME = process.env.HOME || os.homedir();
 const BRIDGE_PATH = path.join(REPO_ROOT, "bridge/server.mjs");
-const SKILL_MD_PATH = path.join(REPO_ROOT, "skill/SKILL.md");
+const SKILL_SRC_DIR = path.join(REPO_ROOT, "skill");
+const NODE_BIN = process.execPath;
+const SERVER_NAME = "codex-computer-use";
 
-const args = process.argv.slice(2);
-const targetAgent = args.find((a) => !a.startsWith("-")) || "all";
+const SUPPORTED_TARGETS = new Set([
+  "all",
+  "claude",
+  "cursor",
+  "minimax",
+  "mavis",
+  "codex",
+  "windsurf",
+  "roo",
+  "cline",
+  "zed",
+  "zcode",
+  "pi",
+  "picode",
+  "opencode",
+  "devin",
+  "antigravity",
+]);
 
-console.log("[codex-cua-jev] Universal Agent Setup Tool");
-console.log(`Repository Root: ${REPO_ROOT}`);
-console.log(`Bridge Server:   ${BRIDGE_PATH}`);
-console.log(`Target:          ${targetAgent}\n`);
-
-function safeReadJson(filePath, defaultValue = {}) {
+export function readJsonStrict(filePath) {
+  if (!fs.existsSync(filePath)) return {};
   try {
-    if (fs.existsSync(filePath)) {
-      return JSON.parse(fs.readFileSync(filePath, "utf8"));
-    }
-  } catch {}
-  return defaultValue;
-}
-
-function safeWriteJson(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + "\n");
-}
-
-function installSkillTo(targetDir) {
-  fs.mkdirSync(targetDir, { recursive: true });
-  const rawSkill = fs.readFileSync(SKILL_MD_PATH, "utf8");
-  const processed = rawSkill.replace(/\/path\/to\/codex-cua-jev/g, REPO_ROOT);
-  fs.writeFileSync(path.join(targetDir, "SKILL.md"), processed);
-}
-
-const configured = [];
-
-// 1. Claude Code
-if (targetAgent === "all" || targetAgent === "claude") {
-  const claudeConfigDir = path.join(HOME, ".claude");
-  const hasClaudeCli = (() => {
-    try {
-      execSync("command -v claude", { stdio: "ignore" });
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-
-  if (fs.existsSync(claudeConfigDir) || hasClaudeCli) {
-    if (hasClaudeCli) {
-      try {
-        execSync(`claude mcp add codex-computer-use -- node "${BRIDGE_PATH}"`, {
-          stdio: "ignore",
-        });
-      } catch {}
-    }
-
-    const configFile = path.join(claudeConfigDir, "config.json");
-    const config = safeReadJson(configFile);
-    config.mcpServers = config.mcpServers || {};
-    config.mcpServers["codex-computer-use"] = {
-      command: "node",
-      args: [BRIDGE_PATH],
-    };
-    safeWriteJson(configFile, config);
-    installSkillTo(path.join(claudeConfigDir, "skills/codex-cua-jev"));
-    configured.push("Claude Code");
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (err) {
+    throw new Error(`Invalid JSON in ${filePath}: ${err.message}`);
   }
 }
 
-// 2. Cursor
-if (targetAgent === "all" || targetAgent === "cursor") {
-  const cursorConfigDir = path.join(HOME, ".cursor");
-  const mcpConfigFile = path.join(cursorConfigDir, "mcp.json");
-  const config = safeReadJson(mcpConfigFile);
-  config.mcpServers = config.mcpServers || {};
-  config.mcpServers["codex-computer-use"] = {
-    command: "node",
+export function writeJsonAtomic(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  let backupPath = null;
+  if (fs.existsSync(filePath)) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    backupPath = `${filePath}.bak.${stamp}.${process.pid}`;
+    fs.copyFileSync(filePath, backupPath);
+  }
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Math.random().toString(16).slice(2)}`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + "\n");
+  fs.renameSync(tmpPath, filePath);
+  return backupPath;
+}
+
+function writeTextAtomic(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  let backupPath = null;
+  if (fs.existsSync(filePath)) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    backupPath = `${filePath}.bak.${stamp}.${process.pid}`;
+    fs.copyFileSync(filePath, backupPath);
+  }
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Math.random().toString(16).slice(2)}`;
+  fs.writeFileSync(tmpPath, content);
+  fs.renameSync(tmpPath, filePath);
+  return backupPath;
+}
+
+function copyTreeContents(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const dstPath = path.join(dst, entry.name);
+    if (entry.isDirectory()) copyTreeContents(srcPath, dstPath);
+    else if (entry.isFile()) fs.copyFileSync(srcPath, dstPath);
+  }
+}
+
+export function installSkillTo(targetDir) {
+  copyTreeContents(SKILL_SRC_DIR, targetDir);
+  const targetSkill = path.join(targetDir, "SKILL.md");
+  const content = fs.readFileSync(targetSkill, "utf8");
+  fs.writeFileSync(targetSkill, content.replace(/\/path\/to\/codex-cua-jev/g, REPO_ROOT));
+}
+
+function commandExists(command) {
+  const result = spawnSync(command, ["--version"], { stdio: "ignore", timeout: 2_000 });
+  return !result.error;
+}
+
+function serverConfig() {
+  return {
+    command: NODE_BIN,
     args: [BRIDGE_PATH],
   };
-  safeWriteJson(mcpConfigFile, config);
-
-  installSkillTo(path.join(cursorConfigDir, "skills/codex-cua-jev"));
-  installSkillTo(path.join(HOME, ".agents/skills/codex-cua-jev"));
-  configured.push("Cursor");
 }
 
-// 3. MiniMax Code / Mavis
-if (targetAgent === "all" || targetAgent === "minimax" || targetAgent === "mavis") {
-  const minimaxDir = path.join(HOME, ".minimax");
-  if (fs.existsSync(minimaxDir) || targetAgent === "minimax" || targetAgent === "mavis") {
-    try {
-      execSync(`node "${path.join(REPO_ROOT, "scripts/package-plugin.mjs")}"`, {
-        stdio: "ignore",
-      });
-      configured.push("MiniMax Code / Mavis (as native Local Plugin)");
-    } catch (err) {
-      console.warn(`  ! MiniMax packaging warning: ${err.message}`);
+function configureMcpJson(filePath) {
+  const config = readJsonStrict(filePath);
+  config.mcpServers = config.mcpServers || {};
+  config.mcpServers[SERVER_NAME] = serverConfig();
+  writeJsonAtomic(filePath, config);
+}
+
+function configureOpenCode(filePath) {
+  const config = readJsonStrict(filePath);
+  config.$schema = config.$schema || "https://opencode.ai/config.json";
+  config.mcp = config.mcp || {};
+  config.mcp.servers = config.mcp.servers || {};
+  config.mcp.servers[SERVER_NAME] = {
+    type: "local",
+    command: [NODE_BIN, BRIDGE_PATH],
+  };
+  writeJsonAtomic(filePath, config);
+}
+
+function tomlString(value) {
+  return String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function configureCodexToml(filePath) {
+  const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : "";
+  const header = `[mcp_servers.${SERVER_NAME}]`;
+  const block = `${header}\ncommand = "${tomlString(NODE_BIN)}"\nargs = ["${tomlString(BRIDGE_PATH)}"]\n`;
+  const lines = existing.split("\n");
+  const start = lines.findIndex((line) => line.trim() === header);
+  if (start === -1) {
+    const prefix = existing && !existing.endsWith("\n") ? `${existing}\n` : existing;
+    writeTextAtomic(filePath, `${prefix}${existing ? "\n" : ""}${block}`);
+    return;
+  }
+
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].trimStart().startsWith("[")) {
+      end = i;
+      break;
     }
   }
+  const next = [...lines.slice(0, start), ...block.trimEnd().split("\n"), ...lines.slice(end)];
+  writeTextAtomic(filePath, next.join("\n"));
 }
 
-// 4. Codex CLI
-if (targetAgent === "all" || targetAgent === "codex") {
-  const codexDir = path.join(HOME, ".codex");
-  if (fs.existsSync(codexDir)) {
-    const tomlFile = path.join(codexDir, "config.toml");
-    let tomlContent = fs.existsSync(tomlFile) ? fs.readFileSync(tomlFile, "utf8") : "";
-    if (!tomlContent.includes("[mcp_servers.codex-computer-use]")) {
-      const block = `\n[mcp_servers.codex-computer-use]\ncommand = "node"\nargs = ["${BRIDGE_PATH}"]\n`;
-      fs.appendFileSync(tomlFile, block);
+function wants(targetAgent, ...names) {
+  return targetAgent === "all" || names.includes(targetAgent);
+}
+
+function explicit(targetAgent, ...names) {
+  return names.includes(targetAgent);
+}
+
+function shouldConfigure(targetAgent, names, detectionPath) {
+  return explicit(targetAgent, ...names) || fs.existsSync(detectionPath);
+}
+
+export function main(argv = process.argv.slice(2), io = console) {
+  const targetAgent = argv.find((a) => !a.startsWith("-")) || "all";
+  if (!SUPPORTED_TARGETS.has(targetAgent)) {
+    throw new Error(`Unknown agent target "${targetAgent}". Supported values: ${[...SUPPORTED_TARGETS].join(", ")}`);
+  }
+
+  io.log("[codex-cua-jev] Universal Agent Setup Tool");
+  io.log(`Repository Root: ${REPO_ROOT}`);
+  io.log(`Bridge Server:   ${BRIDGE_PATH}`);
+  io.log(`Node Binary:     ${NODE_BIN}`);
+  io.log(`Target:          ${targetAgent}\n`);
+
+  const configured = [];
+
+  if (wants(targetAgent, "claude")) {
+    const claudeConfigDir = path.join(HOME, ".claude");
+    const hasClaudeCli = commandExists("claude");
+    if (explicit(targetAgent, "claude") || fs.existsSync(claudeConfigDir) || hasClaudeCli) {
+      if (!hasClaudeCli) throw new Error("Claude target requested or detected, but the claude CLI is not on PATH");
+      execFileSync(
+        "claude",
+        ["mcp", "add", "-s", "user", SERVER_NAME, "--", NODE_BIN, BRIDGE_PATH],
+        { stdio: "pipe" }
+      );
+      execFileSync("claude", ["mcp", "get", SERVER_NAME], { stdio: "pipe" });
+      installSkillTo(path.join(claudeConfigDir, "skills/codex-cua-jev"));
+      configured.push("Claude Code");
     }
-    installSkillTo(path.join(codexDir, "skills/codex-cua-jev"));
-    configured.push("Codex CLI");
   }
+
+  if (wants(targetAgent, "cursor")) {
+    const cursorConfigDir = path.join(HOME, ".cursor");
+    if (shouldConfigure(targetAgent, ["cursor"], cursorConfigDir)) {
+      configureMcpJson(path.join(cursorConfigDir, "mcp.json"));
+      installSkillTo(path.join(cursorConfigDir, "skills/codex-cua-jev"));
+      if (fs.existsSync(path.join(HOME, ".agents"))) {
+        installSkillTo(path.join(HOME, ".agents/skills/codex-cua-jev"));
+      }
+      configured.push("Cursor");
+    }
+  }
+
+  if (wants(targetAgent, "minimax", "mavis")) {
+    const minimaxDir = path.join(HOME, ".minimax");
+    if (shouldConfigure(targetAgent, ["minimax", "mavis"], minimaxDir)) {
+      execFileSync(NODE_BIN, [path.join(REPO_ROOT, "scripts/package-plugin.mjs")], { stdio: "inherit" });
+      configured.push("MiniMax Code / Mavis");
+    }
+  }
+
+  if (wants(targetAgent, "codex")) {
+    const codexDir = path.join(HOME, ".codex");
+    if (shouldConfigure(targetAgent, ["codex"], codexDir)) {
+      configureCodexToml(path.join(codexDir, "config.toml"));
+      installSkillTo(path.join(codexDir, "skills/codex-cua-jev"));
+      configured.push("Codex CLI");
+    }
+  }
+
+  if (wants(targetAgent, "windsurf")) {
+    const windsurfConfigFile = path.join(HOME, ".codeium/windsurf/mcp_config.json");
+    if (shouldConfigure(targetAgent, ["windsurf"], path.dirname(windsurfConfigFile))) {
+      configureMcpJson(windsurfConfigFile);
+      configured.push("Windsurf");
+    }
+  }
+
+  if (wants(targetAgent, "roo", "cline")) {
+    const rooPath = path.join(
+      HOME,
+      "Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/cline_mcp_settings.json"
+    );
+    if (shouldConfigure(targetAgent, ["roo", "cline"], path.dirname(rooPath))) {
+      configureMcpJson(rooPath);
+      configured.push("Roo Code / Cline");
+    }
+  }
+
+  if (wants(targetAgent, "zed")) {
+    const zedSettingsFile = path.join(HOME, ".config/zed/settings.json");
+    if (shouldConfigure(targetAgent, ["zed"], path.dirname(zedSettingsFile))) {
+      const config = readJsonStrict(zedSettingsFile);
+      config.context_servers = config.context_servers || {};
+      config.context_servers[SERVER_NAME] = {
+        command: {
+          path: NODE_BIN,
+          args: [BRIDGE_PATH],
+        },
+      };
+      writeJsonAtomic(zedSettingsFile, config);
+      configured.push("Zed");
+    }
+  }
+
+  if (wants(targetAgent, "zcode")) {
+    const zcodeDir = path.join(HOME, ".zcode");
+    if (shouldConfigure(targetAgent, ["zcode"], zcodeDir)) {
+      configureMcpJson(path.join(zcodeDir, "mcp.json"));
+      installSkillTo(path.join(zcodeDir, "skills/codex-cua-jev"));
+      configured.push("ZCode (Z.ai ADE)");
+    }
+  }
+
+  if (wants(targetAgent, "pi", "picode")) {
+    const piDir = path.join(HOME, ".pi");
+    if (shouldConfigure(targetAgent, ["pi", "picode"], piDir)) {
+      installSkillTo(path.join(piDir, "agent/skills/codex-cua-jev"));
+      configureMcpJson(path.join(piDir, "agent/mcp.json"));
+      configured.push("PiCode (Pi Coding Agent)");
+    }
+  }
+
+  if (wants(targetAgent, "opencode")) {
+    const opencodeDir = path.join(HOME, ".config/opencode");
+    if (shouldConfigure(targetAgent, ["opencode"], opencodeDir)) {
+      configureOpenCode(path.join(opencodeDir, "opencode.json"));
+      installSkillTo(path.join(opencodeDir, "skills/codex-cua-jev"));
+      configured.push("OpenCode");
+    }
+  }
+
+  if (wants(targetAgent, "devin")) {
+    const devinDir = path.join(HOME, ".config/devin");
+    if (shouldConfigure(targetAgent, ["devin"], devinDir)) {
+      configureMcpJson(path.join(devinDir, "mcp_config.json"));
+      installSkillTo(path.join(devinDir, "skills/codex-cua-jev"));
+      configured.push("Devin");
+    }
+  }
+
+  if (wants(targetAgent, "antigravity")) {
+    const antigravityDir = path.join(HOME, ".gemini/config");
+    if (shouldConfigure(targetAgent, ["antigravity"], antigravityDir)) {
+      configureMcpJson(path.join(antigravityDir, "mcp_config.json"));
+      installSkillTo(path.join(antigravityDir, "skills/codex-cua-jev"));
+      configured.push("Antigravity");
+    }
+  }
+
+  io.log("--------------------------------------------------");
+  if (configured.length > 0) {
+    io.log("Successfully configured the following agents:");
+    configured.forEach((name) => io.log(`  ✓ ${name}`));
+    return configured;
+  }
+
+  throw new Error("No agent configuration targets were found. Install an agent first or pass a supported agent name explicitly.");
 }
 
-// 5. Windsurf
-if (targetAgent === "all" || targetAgent === "windsurf") {
-  const windsurfConfigFile = path.join(HOME, ".codeium/windsurf/mcp_config.json");
-  if (fs.existsSync(path.dirname(windsurfConfigFile))) {
-    const config = safeReadJson(windsurfConfigFile);
-    config.mcpServers = config.mcpServers || {};
-    config.mcpServers["codex-computer-use"] = {
-      command: "node",
-      args: [BRIDGE_PATH],
-    };
-    safeWriteJson(windsurfConfigFile, config);
-    configured.push("Windsurf");
+const isMain =
+  typeof process !== "undefined" &&
+  process.argv?.[1] &&
+  fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1]);
+if (isMain) {
+  try {
+    main();
+    console.log("--------------------------------------------------\n");
+  } catch (err) {
+    console.error(`\n[codex-cua-jev] Setup failed: ${err.message}`);
+    process.exit(1);
   }
 }
-
-// 6. Roo Code / Cline
-if (targetAgent === "all" || targetAgent === "roo" || targetAgent === "cline") {
-  const rooPath = path.join(
-    HOME,
-    "Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/cline_mcp_settings.json"
-  );
-  if (fs.existsSync(path.dirname(rooPath))) {
-    const config = safeReadJson(rooPath);
-    config.mcpServers = config.mcpServers || {};
-    config.mcpServers["codex-computer-use"] = {
-      command: "node",
-      args: [BRIDGE_PATH],
-    };
-    safeWriteJson(rooPath, config);
-    configured.push("Roo Code / Cline");
-  }
-}
-
-// 7. Zed
-if (targetAgent === "all" || targetAgent === "zed") {
-  const zedSettingsFile = path.join(HOME, ".config/zed/settings.json");
-  if (fs.existsSync(path.dirname(zedSettingsFile))) {
-    const config = safeReadJson(zedSettingsFile);
-    config.context_servers = config.context_servers || {};
-    config.context_servers["codex-computer-use"] = {
-      command: {
-        path: "node",
-        args: [BRIDGE_PATH],
-      },
-    };
-    safeWriteJson(zedSettingsFile, config);
-    configured.push("Zed");
-  }
-}
-
-// 8. ZCode (Z.ai / Zhipu ADE)
-if (targetAgent === "all" || targetAgent === "zcode") {
-  const zcodeDir = path.join(HOME, ".zcode");
-  if (fs.existsSync(zcodeDir) || targetAgent === "zcode") {
-    const mcpConfigFile = path.join(zcodeDir, "mcp.json");
-    const config = safeReadJson(mcpConfigFile);
-    config.mcpServers = config.mcpServers || {};
-    config.mcpServers["codex-computer-use"] = {
-      command: "node",
-      args: [BRIDGE_PATH],
-    };
-    safeWriteJson(mcpConfigFile, config);
-    installSkillTo(path.join(zcodeDir, "skills/codex-cua-jev"));
-    configured.push("ZCode (Z.ai ADE)");
-  }
-}
-
-// 9. PiCode (Pi Coding Agent)
-if (targetAgent === "all" || targetAgent === "pi" || targetAgent === "picode") {
-  const piDir = path.join(HOME, ".pi");
-  if (fs.existsSync(piDir) || targetAgent === "pi" || targetAgent === "picode") {
-    installSkillTo(path.join(piDir, "agent/skills/codex-cua-jev"));
-    const mcpConfigFile = path.join(piDir, "agent/mcp.json");
-    const config = safeReadJson(mcpConfigFile);
-    config.mcpServers = config.mcpServers || {};
-    config.mcpServers["codex-computer-use"] = {
-      command: "node",
-      args: [BRIDGE_PATH],
-    };
-    safeWriteJson(mcpConfigFile, config);
-    configured.push("PiCode (Pi Coding Agent)");
-  }
-}
-
-console.log("--------------------------------------------------");
-if (configured.length > 0) {
-  console.log("Successfully auto-configured the following agents:");
-  configured.forEach((name) => console.log(`  ✓ ${name}`));
-} else {
-  console.log("No specific agents detected. Configured default global skill directory.");
-}
-console.log("--------------------------------------------------\n");
