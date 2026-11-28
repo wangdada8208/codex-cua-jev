@@ -370,6 +370,21 @@ export async function runTask({
   const startedAt = Date.now();
   const observe = async (options) =>
     withTimeout(driver.observe(options), observeTimeoutMs, "observe accessibility state");
+  const checkVerify = async (value) => {
+    if (!verify) return { done: false };
+    try {
+      return { done: Boolean(await withTimeout(verify(value), observeTimeoutMs, "verify task completion")) };
+    } catch (err) {
+      return { error: err };
+    }
+  };
+  const verifyFailure = (step, err) =>
+    finish("error", {
+      stepsExecuted: step,
+      tracePath,
+      message: `verify 失败：${err.message}`,
+      elapsedMs: Date.now() - startedAt,
+    });
 
   let observation;
   try {
@@ -398,7 +413,9 @@ export async function runTask({
       });
     }
 
-    if (verify && (await verify(observation))) {
+    const initialVerification = await checkVerify(observation);
+    if (initialVerification.error) return verifyFailure(step - 1, initialVerification.error);
+    if (initialVerification.done) {
       return finish("done", {
         stepsExecuted: step - 1,
         tracePath,
@@ -500,8 +517,9 @@ export async function runTask({
 
     if (gate.verdict === "done") {
       if (verify) {
-        const verified = await verify(observation);
-        if (verified) {
+        const completionVerification = await checkVerify(observation);
+        if (completionVerification.error) return verifyFailure(step - 1, completionVerification.error);
+        if (completionVerification.done) {
           return finish("done", {
             stepsExecuted: step - 1,
             tracePath,
@@ -627,7 +645,9 @@ export async function runTask({
     }
   }
 
-  if (verify && (await verify(observation))) {
+  const finalVerification = await checkVerify(observation);
+  if (finalVerification.error) return verifyFailure(maxSteps, finalVerification.error);
+  if (finalVerification.done) {
     return finish("done", {
       stepsExecuted: maxSteps,
       tracePath,
