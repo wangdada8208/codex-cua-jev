@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { getResolvedPaths, validatePaths } from "../bridge/detect-paths.mjs";
 import { loadConfiguredApiKey, userEnvFile } from "../bridge/env.mjs";
 
@@ -296,7 +296,9 @@ function printJsonReport(checks) {
 }
 
 const isMain =
-  typeof process !== "undefined" && process.argv?.[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+  typeof process !== "undefined" &&
+  process.argv?.[1] &&
+  fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1]);
 if (isMain) {
   const probe = !process.argv.includes("--no-probe");
   const json = process.argv.includes("--json");
