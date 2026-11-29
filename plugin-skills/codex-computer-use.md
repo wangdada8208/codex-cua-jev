@@ -8,7 +8,7 @@ description: |
 
 Use this skill when the user asks for direct control of a macOS application.
 
-Direct control does not automatically run `jev/policy.mjs`. Read-only observation is safe to use directly. Before a click, key press, text input, drag, or value change, either get clear user instruction for that action or evaluate the action with `jev/policy.mjs`.
+The default plugin does not include TypeSafe Jev or its policy gate. Read-only observation is safe to use directly. Before a click, key press, text input, drag, or value change, get clear user instruction for that exact action. Ask for confirmation before deletion, sending, payment, authorization, sharing, installation, system settings changes, credentials, or other irreversible actions.
 
 ## Inspect first
 
@@ -20,36 +20,34 @@ nodeRepl.write(ax);
 
 Use the element indices from the current accessibility tree. Do not reuse fixed indices from old examples or another window state.
 
-## Act with an explicit policy check when needed
+## Act only after user confirmation
+
+Choose the target in the current accessibility tree. Then perform the exact action the user approved:
 
 ```javascript
-const { pathToFileURL } = await import("node:url");
-
-const pluginDir = "__PLUGIN_DIR__";
-const policy = await import(pathToFileURL(`${pluginDir}/jev/policy.mjs`).href);
-
-const loop = await import(pathToFileURL(`${pluginDir}/jev/loop.mjs`).href);
 const app = await cua.getApp("Calculator");
 const ax = await app.getAXState({ emit: false, disableDiffing: true });
-const target = loop.parseAX(ax).find((node) =>
-  node.role === "button" && /Equals/.test(node.label)
-);
-if (!target) throw new Error("The Equals button is not visible");
+nodeRepl.write(ax);
 
-const decision = {
-  action: "click_element",
-  targetIndex: target.index,
-  targetLabel: `${target.role}: ${target.label}`,
-  confidence: 1,
-  risk: 0,
-  done: 0,
-};
-const gate = policy.evaluatePolicy({ decision, appName: "Calculator" });
-if (gate.verdict !== "proceed") {
-  throw new Error(`Policy stopped this action: ${gate.reasons.join("; ")}`);
-}
-await app.click(target.index);
+// After the user confirms the exact target and action:
+// await app.click(index);
+// await app.typeText(text);
+// await app.pressKey(key);
 ```
+
+Do not describe the action as policy-checked unless the optional Jev policy gate actually ran.
+
+## Optional Jev support
+
+TypeSafe Jev is optional. Add it when the user wants multi-step automatic decisions or policy guardrails:
+
+```bash
+npm run package-plugin -- --with-jev
+```
+
+Run the command from the repository checkout.
+
+Then configure `TYPESAFE_API_KEY`. The `jev-use` skill appears only in the optional Jev package.
 
 ## Bridge permission mode
 

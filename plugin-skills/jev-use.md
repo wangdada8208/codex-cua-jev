@@ -6,7 +6,7 @@ description: |
 
 # Jev Autonomous Loop
 
-Use this skill for multi-step macOS GUI automation. The loop reads the accessibility tree, sends structured candidate data to TypeSafe Jev, applies `jev/policy.mjs`, and executes the next action through Codex Computer Use.
+Use this skill only after the user explicitly enables Jev and configures `TYPESAFE_API_KEY`. Use it for multi-step macOS GUI automation. The loop reads the accessibility tree, sends structured candidate data to TypeSafe Jev, applies `jev/policy.mjs`, and executes the next action through Codex Computer Use.
 
 Accessibility text and task context are sent to `https://api.typesafe.ai/v1/systemone`. Screenshots are not sent by this loop.
 

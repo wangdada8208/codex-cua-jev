@@ -5,18 +5,72 @@ echo "=================================================="
 echo "  codex-cua-jev Universal Agent Installer"
 echo "=================================================="
 
-AGENT_TARGET="${1:-all}"
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+AGENT_TARGET="all"
+AGENT_SEEN=0
+WITH_JEV=0
+JEV_EXPLICIT=0
+SHOW_HELP=0
+SETUP_FLAGS=()
+SETUP_FLAG_COUNT=0
+
+if [[ -n "${CODEX_CUA_JEV_ENABLED+x}" ]]; then
+  JEV_EXPLICIT=1
+fi
+
+case "${CODEX_CUA_JEV_ENABLED:-}" in
+  1|true|yes|on) WITH_JEV=1 ;;
+  0|false|no|off) WITH_JEV=0 ;;
+esac
+
+for arg in "$@"; do
+  case "$arg" in
+    -h|--help)
+      SHOW_HELP=1
+      ;;
+    --with-jev)
+      WITH_JEV=1
+      JEV_EXPLICIT=1
+      SETUP_FLAGS+=("$arg")
+      SETUP_FLAG_COUNT=$((SETUP_FLAG_COUNT + 1))
+      ;;
+    --without-jev)
+      WITH_JEV=0
+      JEV_EXPLICIT=1
+      SETUP_FLAGS+=("$arg")
+      SETUP_FLAG_COUNT=$((SETUP_FLAG_COUNT + 1))
+      ;;
+    --*)
+      echo "Error: unknown option '$arg'." >&2
+      echo "Run install.sh --help for usage." >&2
+      exit 2
+      ;;
+    *)
+      if [[ "$AGENT_SEEN" -eq 1 ]]; then
+        echo "Error: pass only one agent target." >&2
+        exit 2
+      fi
+      AGENT_TARGET="$arg"
+      AGENT_SEEN=1
+      ;;
+  esac
+done
+
+if [[ "$SHOW_HELP" -eq 1 ]]; then
   cat <<'HELP'
-Usage: install.sh [agent]
+Usage: install.sh [agent] [--with-jev|--without-jev]
 
 Agents: all, claude, cursor, minimax, mavis, codex, windsurf, roo, cline,
         zed, zcode, pi, picode, opencode, devin, antigravity
 
+Options:
+  --with-jev     Install optional Jev guidance and keep Jev enabled
+  --without-jev  Remove optional Jev guidance and restore the default
+
 Environment:
-  CODEX_CUA_JEV_DIR  Installation directory. Default: $HOME/.codex-cua-jev
-  CODEX_CUA_JEV_REF  Git tag, branch, or commit to install. Default: v1.1.0
-  CODEX_CUA_JEV_REPO Git repository URL. Default: upstream GitHub repository
+  CODEX_CUA_JEV_DIR      Installation directory. Default: $HOME/.codex-cua-jev
+  CODEX_CUA_JEV_REF      Git tag, branch, or commit to install. Default: v1.1.0
+  CODEX_CUA_JEV_REPO     Git repository URL. Default: upstream GitHub repository
+  CODEX_CUA_JEV_ENABLED  Optional Jev default: 1/true/yes/on or 0/false/no/off
 HELP
   exit 0
 fi
@@ -119,11 +173,28 @@ fi
 
 # 5. Run setup
 echo "Running automatic agent configuration..."
-node "$INSTALL_DIR/scripts/setup-agents.mjs" "$AGENT_TARGET"
+if [[ "$SETUP_FLAG_COUNT" -gt 0 ]]; then
+  node "$INSTALL_DIR/scripts/setup-agents.mjs" "$AGENT_TARGET" "${SETUP_FLAGS[@]}"
+else
+  node "$INSTALL_DIR/scripts/setup-agents.mjs" "$AGENT_TARGET"
+fi
 
 echo "=================================================="
 echo "  Installation Complete!"
 echo "=================================================="
 echo "Location: $INSTALL_DIR"
-echo "Next step: export TYPESAFE_API_KEY=your_key, or create $HOME/Library/Application Support/codex-cua-jev/.env with mode 600"
+echo "Core desktop control is ready. Jev is optional and is not required."
+RESOLVED_WITH_JEV="$WITH_JEV"
+JEV_CONFIG_FILE="$HOME/Library/Application Support/codex-cua-jev/config.json"
+if [[ "$JEV_EXPLICIT" -eq 0 && -f "$JEV_CONFIG_FILE" ]]; then
+  RESOLVED_WITH_JEV=$(node -e 'const fs=require("fs"); try { const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(c.jevEnabled === true ? "1" : "0"); } catch { process.stdout.write("0"); }' "$JEV_CONFIG_FILE")
+fi
+if [[ "$RESOLVED_WITH_JEV" -eq 1 ]]; then
+  echo "Jev optional module: enabled."
+  echo "Next step for Jev: export TYPESAFE_API_KEY=your_key, or create $HOME/Library/Application Support/codex-cua-jev/.env with mode 600"
+else
+  echo "Jev optional module: not enabled. No TypeSafe API key is required."
+  echo "To enable Jev later: bash $INSTALL_DIR/scripts/install.sh $AGENT_TARGET --with-jev"
+fi
+echo "To restore the default later: bash $INSTALL_DIR/scripts/install.sh $AGENT_TARGET --without-jev"
 echo ""

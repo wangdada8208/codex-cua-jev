@@ -4,6 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveJevOption, setJevEnabled } from "./jev-option.mjs";
+import { installSkill } from "./skill-installer.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -69,21 +71,13 @@ function writeTextAtomic(filePath, content) {
   return backupPath;
 }
 
-function copyTreeContents(src, dst) {
-  fs.mkdirSync(dst, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, entry.name);
-    const dstPath = path.join(dst, entry.name);
-    if (entry.isDirectory()) copyTreeContents(srcPath, dstPath);
-    else if (entry.isFile()) fs.copyFileSync(srcPath, dstPath);
-  }
-}
-
-export function installSkillTo(targetDir) {
-  copyTreeContents(SKILL_SRC_DIR, targetDir);
-  const targetSkill = path.join(targetDir, "SKILL.md");
-  const content = fs.readFileSync(targetSkill, "utf8");
-  fs.writeFileSync(targetSkill, content.replace(/\/path\/to\/codex-cua-jev/g, REPO_ROOT));
+export function installSkillTo(targetDir, { withJev = false, removeJev = false } = {}) {
+  installSkill({
+    sourceDir: SKILL_SRC_DIR,
+    targetDir,
+    repoRoot: REPO_ROOT,
+    withJev,
+  });
 }
 
 function commandExists(command) {
@@ -158,6 +152,8 @@ function shouldConfigure(targetAgent, names, detectionPath) {
 
 export function main(argv = process.argv.slice(2), io = console) {
   const targetAgent = argv.find((a) => !a.startsWith("-")) || "all";
+  const jevOption = resolveJevOption({ argv, env: process.env, home: HOME });
+  const skillOptions = { withJev: jevOption.enabled };
   if (!SUPPORTED_TARGETS.has(targetAgent)) {
     throw new Error(`Unknown agent target "${targetAgent}". Supported values: ${[...SUPPORTED_TARGETS].join(", ")}`);
   }
@@ -166,7 +162,8 @@ export function main(argv = process.argv.slice(2), io = console) {
   io.log(`Repository Root: ${REPO_ROOT}`);
   io.log(`Bridge Server:   ${BRIDGE_PATH}`);
   io.log(`Node Binary:     ${NODE_BIN}`);
-  io.log(`Target:          ${targetAgent}\n`);
+  io.log(`Target:          ${targetAgent}`);
+  io.log(`Jev optional:    ${jevOption.enabled ? "enabled" : "disabled"} (${jevOption.source})\n`);
 
   const configured = [];
 
@@ -181,7 +178,7 @@ export function main(argv = process.argv.slice(2), io = console) {
         { stdio: "pipe" }
       );
       execFileSync("claude", ["mcp", "get", SERVER_NAME], { stdio: "pipe" });
-      installSkillTo(path.join(claudeConfigDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(claudeConfigDir, "skills/codex-cua-jev"), skillOptions);
       configured.push("Claude Code");
     }
   }
@@ -190,9 +187,9 @@ export function main(argv = process.argv.slice(2), io = console) {
     const cursorConfigDir = path.join(HOME, ".cursor");
     if (shouldConfigure(targetAgent, ["cursor"], cursorConfigDir)) {
       configureMcpJson(path.join(cursorConfigDir, "mcp.json"));
-      installSkillTo(path.join(cursorConfigDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(cursorConfigDir, "skills/codex-cua-jev"), skillOptions);
       if (fs.existsSync(path.join(HOME, ".agents"))) {
-        installSkillTo(path.join(HOME, ".agents/skills/codex-cua-jev"));
+        installSkillTo(path.join(HOME, ".agents/skills/codex-cua-jev"), skillOptions);
       }
       configured.push("Cursor");
     }
@@ -201,7 +198,9 @@ export function main(argv = process.argv.slice(2), io = console) {
   if (wants(targetAgent, "minimax", "mavis")) {
     const minimaxDir = path.join(HOME, ".minimax");
     if (shouldConfigure(targetAgent, ["minimax", "mavis"], minimaxDir)) {
-      execFileSync(NODE_BIN, [path.join(REPO_ROOT, "scripts/package-plugin.mjs")], { stdio: "inherit" });
+      const packageArgs = [path.join(REPO_ROOT, "scripts/package-plugin.mjs")];
+      if (jevOption.source === "flag") packageArgs.push(jevOption.enabled ? "--with-jev" : "--without-jev");
+      execFileSync(NODE_BIN, packageArgs, { stdio: "inherit" });
       configured.push("MiniMax Code / Mavis");
     }
   }
@@ -210,7 +209,7 @@ export function main(argv = process.argv.slice(2), io = console) {
     const codexDir = path.join(HOME, ".codex");
     if (shouldConfigure(targetAgent, ["codex"], codexDir)) {
       configureCodexToml(path.join(codexDir, "config.toml"));
-      installSkillTo(path.join(codexDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(codexDir, "skills/codex-cua-jev"), skillOptions);
       configured.push("Codex CLI");
     }
   }
@@ -254,7 +253,7 @@ export function main(argv = process.argv.slice(2), io = console) {
     const zcodeDir = path.join(HOME, ".zcode");
     if (shouldConfigure(targetAgent, ["zcode"], zcodeDir)) {
       configureMcpJson(path.join(zcodeDir, "mcp.json"));
-      installSkillTo(path.join(zcodeDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(zcodeDir, "skills/codex-cua-jev"), skillOptions);
       configured.push("ZCode (Z.ai ADE)");
     }
   }
@@ -262,7 +261,7 @@ export function main(argv = process.argv.slice(2), io = console) {
   if (wants(targetAgent, "pi", "picode")) {
     const piDir = path.join(HOME, ".pi");
     if (shouldConfigure(targetAgent, ["pi", "picode"], piDir)) {
-      installSkillTo(path.join(piDir, "agent/skills/codex-cua-jev"));
+      installSkillTo(path.join(piDir, "agent/skills/codex-cua-jev"), skillOptions);
       configureMcpJson(path.join(piDir, "agent/mcp.json"));
       configured.push("PiCode (Pi Coding Agent)");
     }
@@ -272,7 +271,7 @@ export function main(argv = process.argv.slice(2), io = console) {
     const opencodeDir = path.join(HOME, ".config/opencode");
     if (shouldConfigure(targetAgent, ["opencode"], opencodeDir)) {
       configureOpenCode(path.join(opencodeDir, "opencode.json"));
-      installSkillTo(path.join(opencodeDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(opencodeDir, "skills/codex-cua-jev"), skillOptions);
       configured.push("OpenCode");
     }
   }
@@ -281,7 +280,7 @@ export function main(argv = process.argv.slice(2), io = console) {
     const devinDir = path.join(HOME, ".config/devin");
     if (shouldConfigure(targetAgent, ["devin"], devinDir)) {
       configureMcpJson(path.join(devinDir, "mcp_config.json"));
-      installSkillTo(path.join(devinDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(devinDir, "skills/codex-cua-jev"), skillOptions);
       configured.push("Devin");
     }
   }
@@ -290,7 +289,7 @@ export function main(argv = process.argv.slice(2), io = console) {
     const antigravityDir = path.join(HOME, ".gemini/config");
     if (shouldConfigure(targetAgent, ["antigravity"], antigravityDir)) {
       configureMcpJson(path.join(antigravityDir, "mcp_config.json"));
-      installSkillTo(path.join(antigravityDir, "skills/codex-cua-jev"));
+      installSkillTo(path.join(antigravityDir, "skills/codex-cua-jev"), skillOptions);
       configured.push("Antigravity");
     }
   }
@@ -299,6 +298,10 @@ export function main(argv = process.argv.slice(2), io = console) {
   if (configured.length > 0) {
     io.log("Successfully configured the following agents:");
     configured.forEach((name) => io.log(`  ✓ ${name}`));
+    if (jevOption.source === "flag") {
+      const configFile = setJevEnabled(jevOption.enabled, { home: HOME });
+      io.log(`Jev optional module ${jevOption.enabled ? "enabled" : "disabled"} in ${configFile}`);
+    }
     return configured;
   }
 

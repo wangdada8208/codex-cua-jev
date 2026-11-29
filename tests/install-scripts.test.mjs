@@ -138,6 +138,8 @@ test("install.sh refuses an existing non-empty non-git directory without deletin
 
 test("install.sh documents a pinned install ref instead of floating main", () => {
   const content = fs.readFileSync(INSTALL_SCRIPT, "utf8");
+  assert.match(content, /--with-jev/);
+  assert.match(content, /--without-jev/);
   assert.match(content, /CODEX_CUA_JEV_REF:-v/);
   assert.equal(content.includes("rm -rf"), false);
   assert.equal(content.includes("git pull --ff-only || true"), false);
@@ -202,11 +204,21 @@ stderr:
 ${first.stderr}`
       );
       assert.match(first.stdout, /Installation Complete/);
+      const optionalReference = path.join(home, ".cursor/skills/codex-cua-jev/references/jev-loop.md");
+      assert.equal(fs.existsSync(optionalReference), false);
+      assert.match(first.stdout, /Jev optional module: not enabled/);
 
-      const second = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], { env, encoding: "utf8" });
+      const second = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor", "--with-jev"], { env, encoding: "utf8" });
       assert.equal(second.status, 0, `repeat update failed\nstdout:\n${second.stdout}\nstderr:\n${second.stderr}`);
       assert.match(second.stdout, /Updating existing installation/);
       assert.match(second.stdout, /Installation Complete/);
+      assert.match(second.stdout, /Jev optional module: enabled/);
+      assert.equal(fs.existsSync(optionalReference), true);
+
+      const disabled = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor", "--without-jev"], { env, encoding: "utf8" });
+      assert.equal(disabled.status, 0, `disable update failed\nstdout:\n${disabled.stdout}\nstderr:\n${disabled.stderr}`);
+      assert.equal(fs.existsSync(optionalReference), false);
+      assert.match(disabled.stdout, /Jev optional module: not enabled/);
 
       const conflictDir = path.join(root, "conflict");
       fs.mkdirSync(conflictDir);

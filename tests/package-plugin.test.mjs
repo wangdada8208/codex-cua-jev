@@ -20,55 +20,120 @@ function copyPackagingProject() {
   return root;
 }
 
-function runPackager(projectRoot, targetDir, home) {
-  return spawnSync(process.execPath, [path.join(projectRoot, "scripts/package-plugin.mjs")], {
+function runPackager(projectRoot, targetDir, home, args = []) {
+  return spawnSync(process.execPath, [path.join(projectRoot, "scripts/package-plugin.mjs"), ...args], {
     env: { ...process.env, MINIMAX_PLUGINS_DIR: targetDir, HOME: home },
     encoding: "utf8",
   });
 }
 
-test("package-plugin does not copy .env.local and generated skills contain a real plugin path", () => {
+function fixture() {
   const projectRoot = copyPackagingProject();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "package-target-"));
   const targetDir = path.join(root, "plugin");
   const home = path.join(root, "home");
   fs.mkdirSync(home, { recursive: true });
+  return { projectRoot, root, targetDir, home };
+}
+
+function cleanup({ projectRoot, root }) {
+  fs.rmSync(projectRoot, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+test("package-plugin creates a core-only package by default", () => {
+  const fixturePaths = fixture();
+  const { projectRoot, targetDir, home } = fixturePaths;
   fs.writeFileSync(path.join(projectRoot, ".env.local"), "TYPESAFE_API_KEY=secret-value\n");
 
   try {
     const result = runPackager(projectRoot, targetDir, home);
     assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.existsSync(path.join(targetDir, "bridge/server.mjs")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/decide.mjs")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, "skills/jev-use/SKILL.md")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, ".env.example")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, ".env.local")), false);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(targetDir, ".minimax-plugin/plugin.json"), "utf8"));
+    assert.deepEqual(manifest.skills, ["skills/codex-computer-use/SKILL.md"]);
+    assert.equal(manifest.description.includes("not installed"), true);
+
+    const directSkill = fs.readFileSync(path.join(targetDir, "skills/codex-computer-use/SKILL.md"), "utf8");
+    assert.equal(directSkill.includes("__PLUGIN_DIR__"), false);
+    assert.match(result.stdout, /No TypeSafe API key is required/);
+    assert.match(result.stdout, /--with-jev/);
+  } finally {
+    cleanup(fixturePaths);
+  }
+});
+
+test("package-plugin --with-jev adds optional Jev files and keeps plaintext keys out", () => {
+  const fixturePaths = fixture();
+  const { projectRoot, targetDir, home } = fixturePaths;
+  fs.writeFileSync(path.join(projectRoot, ".env.local"), "TYPESAFE_API_KEY=secret-value\n");
+
+  try {
+    const result = runPackager(projectRoot, targetDir, home, ["--with-jev"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/decide.mjs")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/loop.mjs")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/policy.mjs")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "skills/jev-use/SKILL.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, ".env.example")), true);
     assert.equal(fs.existsSync(path.join(targetDir, ".env.local")), false);
     assert.equal(fs.readFileSync(path.join(targetDir, ".env.example"), "utf8").includes("secret-value"), false);
 
-    const directSkill = fs.readFileSync(path.join(targetDir, "skills/codex-computer-use/SKILL.md"), "utf8");
-    const loopSkill = fs.readFileSync(path.join(targetDir, "skills/jev-use/SKILL.md"), "utf8");
-    assert.notEqual(directSkill, loopSkill);
-    for (const content of [directSkill, loopSkill]) {
-      assert.equal(content.includes("/path/to/codex-cua-jev"), false);
-      assert.equal(content.includes("__PLUGIN_DIR__"), false);
-      assert.ok(content.includes(targetDir), "skill must contain the real plugin directory");
-    }
-
     const manifest = JSON.parse(fs.readFileSync(path.join(targetDir, ".minimax-plugin/plugin.json"), "utf8"));
+    assert.deepEqual(manifest.skills, ["skills/codex-computer-use/SKILL.md", "skills/jev-use/SKILL.md"]);
     const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"));
     assert.equal(manifest.version, packageJson.version);
+
+    for (const skill of manifest.skills) {
+      const content = fs.readFileSync(path.join(targetDir, skill), "utf8");
+      assert.equal(content.includes("/path/to/codex-cua-jev"), false, skill);
+      assert.equal(content.includes("__PLUGIN_DIR__"), false, skill);
+    }
+
     const servers = JSON.parse(fs.readFileSync(path.join(targetDir, "servers.mcp.json"), "utf8"));
     assert.equal(servers.mcpServers["codex-computer-use"].command, process.execPath);
     assert.equal(servers.mcpServers["codex-computer-use"].args[0], path.join(targetDir, "bridge/server.mjs"));
+    assert.match(result.stdout, /Optional Jev support is installed/);
   } finally {
-    fs.rmSync(projectRoot, { recursive: true, force: true });
-    fs.rmSync(root, { recursive: true, force: true });
+    cleanup(fixturePaths);
+  }
+});
+
+test("package-plugin convergence adds and removes optional Jev files across repeated runs", () => {
+  const fixturePaths = fixture();
+  const { projectRoot, targetDir, home } = fixturePaths;
+  try {
+    const enabled = runPackager(projectRoot, targetDir, home, ["--with-jev"]);
+    assert.equal(enabled.status, 0, enabled.stderr);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/loop.mjs")), true);
+
+    const persisted = runPackager(projectRoot, targetDir, home);
+    assert.equal(persisted.status, 0, persisted.stderr);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/loop.mjs")), true);
+
+    const disabled = runPackager(projectRoot, targetDir, home, ["--without-jev"]);
+    assert.equal(disabled.status, 0, disabled.stderr);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/loop.mjs")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, "skills/jev-use/SKILL.md")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, ".env.example")), false);
+
+    const remainsOff = runPackager(projectRoot, targetDir, home);
+    assert.equal(remainsOff.status, 0, remainsOff.stderr);
+    assert.equal(fs.existsSync(path.join(targetDir, "jev/loop.mjs")), false);
+  } finally {
+    cleanup(fixturePaths);
   }
 });
 
 test("package-plugin refuses to run over an existing plaintext key copy", () => {
-  const projectRoot = copyPackagingProject();
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "package-existing-env-"));
-  const targetDir = path.join(root, "plugin");
-  const home = path.join(root, "home");
+  const fixturePaths = fixture();
+  const { projectRoot, targetDir, home } = fixturePaths;
   fs.mkdirSync(targetDir, { recursive: true });
-  fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(targetDir, ".env.local"), "TYPESAFE_API_KEY=old-copy\n");
 
   try {
@@ -78,7 +143,6 @@ test("package-plugin refuses to run over an existing plaintext key copy", () => 
     assert.match(result.stderr, /Move it to/);
     assert.equal(fs.readFileSync(path.join(targetDir, ".env.local"), "utf8"), "TYPESAFE_API_KEY=old-copy\n");
   } finally {
-    fs.rmSync(projectRoot, { recursive: true, force: true });
-    fs.rmSync(root, { recursive: true, force: true });
+    cleanup(fixturePaths);
   }
 });
