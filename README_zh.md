@@ -1,6 +1,6 @@
 # codex-cua-jev
 
-这个项目把 OpenAI Codex 的 macOS 桌面运行时应答成标准 MCP 服务。它用 TypeSafe Jev 模型读取辅助功能控件树，并选择下一步动作。
+这个项目把 OpenAI Codex 的 macOS 桌面运行时应答成标准 MCP 服务。核心桌面控制不需要 TypeSafe Jev。需要自动多步决策时，可以再加入 Jev。
 
 [English README](README.md) | [全智能体接入指南](docs/universal-agent-guide_zh.md)
 
@@ -9,10 +9,53 @@
 - 启动本机 Codex Computer Use 运行时。
 - 处理运行时的 `elicitation/create` 权限请求。
 - 退出时清理屏幕上的悬浮光标。
-- 提供带安全门槛的 Jev 自动循环。
-- 安装多个 Agent 的 MCP 设置和 Skill。
+- 安装多个 Agent 的 MCP 设置和直接控制 Skill。
+- 提供可选的 Jev 自动循环和本地安全门槛。
 
-Codex 运行时在本地运行。Jev 决策循环不是离线功能。它会把目标、控件树文本、候选控件、约束和最近动作发送到 `https://api.typesafe.ai/v1/systemone`。它不会发送屏幕截图。
+Codex 运行时在本地运行。核心直接控制不会把辅助功能控件树发送到 TypeSafe。只有明确运行可选的 Jev 循环时，循环才会把目标、控件树文本、候选控件、约束和最近动作发送到 `https://api.typesafe.ai/v1/systemone`。循环不会发送屏幕截图。
+
+## 默认模式和可选 Jev
+
+默认安装只使用直接控制。每个动作都需要用户明确指示。默认模式不需要 TypeSafe 密钥。默认模式也不会安装 Jev 循环说明或 MiniMax 的 `jev-use` Skill。
+
+适合加入 Jev 的情况：
+
+- 需要程序自动完成多个连续桌面步骤。
+- 需要自动动作经过安全门槛。
+- 需要模型给出结构化决策，并用独立检查确认完成状态。
+
+为一个 Agent 启用 Jev：
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" TARGET --with-jev
+```
+
+把 `TARGET` 换成 Agent 目标名，例如 `cursor`、`codex` 或 `minimax`。命令会把启用选择写入用户设置文件。对 MiniMax 和 Mavis，命令还会重新打包包含 Jev 文件的插件。
+
+也可以只在一个终端会话里启用或关闭：
+
+```bash
+export CODEX_CUA_JEV_ENABLED=1
+export CODEX_CUA_JEV_ENABLED=0
+```
+
+只有启用 Jev 后，才需要保存 TypeSafe 密钥：
+
+```bash
+mkdir -p "$HOME/Library/Application Support/codex-cua-jev"
+printf 'TYPESAFE_API_KEY=%s\n' 'your_key' > "$HOME/Library/Application Support/codex-cua-jev/.env"
+chmod 600 "$HOME/Library/Application Support/codex-cua-jev/.env"
+```
+
+也可以设置 `TYPESAFE_API_KEY` 设置项。开发时仍可使用仓库里的 `.env.local`。不要把它复制到插件目录。
+
+关闭 Jev 并恢复默认文件：
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" TARGET --without-jev
+```
+
+用户仍然可以直接运行 `jev/decide.mjs` 或 `jev/loop.mjs`。启用 Jev 后，原来的安全门槛、策略检查和循环功能不会改变。
 
 ## 权限请求的默认行为
 
@@ -36,28 +79,21 @@ export CODEX_CUA_ENV_ALLOWLIST="EXTRA_NAME,ANOTHER_NAME"
 
 ## 前置要求
 
+核心桌面控制需要：
+
 - macOS 14 Sonoma 或更新版本。
 - 桌面版 ChatGPT.app 和 Codex Computer Use.app。
 - Node.js 20 或更高版本。
 - 终端或 Agent 需要辅助功能权限。
-- 需要 TypeSafe 密钥。
 
-推荐把密钥写入用户密钥文件：
-
-```bash
-mkdir -p "$HOME/Library/Application Support/codex-cua-jev"
-printf 'TYPESAFE_API_KEY=%s\n' 'your_key' > "$HOME/Library/Application Support/codex-cua-jev/.env"
-chmod 600 "$HOME/Library/Application Support/codex-cua-jev/.env"
-```
-
-也可以设置 `TYPESAFE_API_KEY` 设置项。开发时仍可使用仓库里的 `.env.local`。不要把它复制到插件目录。
+可选的 Jev 自动循环还需要 TypeSafe 密钥。密钥可以在 [console.typesafe.ai](https://console.typesafe.ai/keys) 创建。
 
 ## 从发布标签安装
 
-安装脚本默认安装 `v1.1.0`。它不会安装漂浮的 `main` 分支。
+安装脚本默认安装 `v1.2.0`。它不会安装漂浮的 `main` 分支。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 如果目标目录已经存在且不是空目录，脚本会停止。它不会删除这个目录。如果更新失败，脚本也会停止。
@@ -66,8 +102,14 @@ curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/s
 
 ```bash
 export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
-export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REF="v1.2.0"
 export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
+```
+
+安装或更新一个 Agent，并加入可选的 Jev：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor --with-jev
 ```
 
 安装后运行检查：
@@ -76,6 +118,8 @@ export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
 node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
 node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 ```
+
+默认模式下，`doctor` 会把 Jev 显示为未启用的可选模块。这个结果不会影响核心检查。启用 Jev 后，`doctor` 会检查 Jev 文件和 TypeSafe 密钥。
 
 ## Agent 支持矩阵
 
@@ -99,14 +143,26 @@ node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 只配置一个 Agent：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 设置文件路径和手工示例见 [skill/references/agents-setup.md](skill/references/agents-setup.md)。
 
-## 使用自动循环
+## 使用直接控制
 
-在 Codex CUA 的 JavaScript 运行环境中执行：
+直接控制适合查看界面和执行用户确认过的单个动作。选择元素前，先读取当前的辅助功能控件树：
+
+```javascript
+const app = await cua.getApp("Calculator");
+const ax = await app.getAXState({ emit: false, disableDiffing: true });
+nodeRepl.write(ax);
+```
+
+窗口变化后，元素编号会变化。不要复用示例里的固定编号。执行删除、发送、支付、授权、分享、安装、系统设置或输入登录信息前，先向用户确认。
+
+## 使用可选的自动循环
+
+先启用 Jev。然后在 Codex CUA 的 JavaScript 运行环境中执行：
 
 ```javascript
 const { pathToFileURL } = await import("node:url");
@@ -128,11 +184,9 @@ nodeRepl.write(preview);
 
 ## 安全边界
 
-Workflow A 是自动 Jev 循环。它会经过 `jev/policy.mjs` 安全门槛。
+默认直接控制不会自动经过 Jev 安全门槛。它只适合用户明确监督的动作。执行高风险或不可逆动作前，必须先问用户。
 
-Workflow B 是直接控制。它默认可用。它不会自动经过安全门槛。Skill 文档说明了如何手动调用 `evaluatePolicy()`。
-
-安全门槛会处理删除、发送、支付、授权、分享、安装、系统设置、缺少动作参数、重复无效动作、低置信度、非白名单应用和预算耗尽。
+启用 Jev 后，自动循环会经过 `jev/policy.mjs` 安全门槛。门槛会处理删除、发送、支付、授权、分享、安装、系统设置、缺少动作参数、重复无效动作、低置信度、非白名单应用和预算耗尽。
 
 ## 运行时兼容性
 

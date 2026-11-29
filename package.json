@@ -1,7 +1,7 @@
 {
   "name": "codex-cua-jev",
-  "version": "1.1.0",
-  "description": "Bridge Codex's official native macOS Computer Use runtime to any AI agent without login, powered by TypeSafe's Jev model for precise accessibility-tree decisions.",
+  "version": "1.2.0",
+  "description": "Bridge Codex's official native macOS Computer Use runtime to MCP-compatible AI agents. TypeSafe Jev decision support is optional and disabled by default.",
   "type": "module",
   "main": "bridge/server.mjs",
   "bin": {

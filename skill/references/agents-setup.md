@@ -7,16 +7,32 @@ This reference lists the configuration written by `scripts/setup-agents.mjs`. Us
 Install from the release tag:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 Configure one agent:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 Supported target names are `all`, `claude`, `cursor`, `minimax`, `mavis`, `codex`, `windsurf`, `roo`, `cline`, `zed`, `zcode`, `pi`, `picode`, `opencode`, `devin`, and `antigravity`.
+
+The default mode installs core desktop control only. It does not require TypeSafe Jev or a TypeSafe API key.
+
+Enable the optional Jev module for one agent:
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" cursor --with-jev
+```
+
+Disable it and restore the default skill files:
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" cursor --without-jev
+```
+
+The flag writes the choice to the user configuration file. You can also set `CODEX_CUA_JEV_ENABLED=1` or `CODEX_CUA_JEV_ENABLED=0` for one shell session.
 
 ## Support matrix
 
@@ -37,7 +53,9 @@ Supported target names are `all`, `claude`, `cursor`, `minimax`, `mavis`, `codex
 
 Automatic means the writer is implemented and covered by offline tests. Real GUI behavior still requires the macOS `npm run doctor` check.
 
-## Key configuration
+## Optional Jev key configuration
+
+Core desktop control does not use this key. Configure it only after enabling Jev.
 
 Do not put plaintext keys in plugin directories. Use the user key file:
 
@@ -129,10 +147,19 @@ cd /absolute/path/to/codex-cua-jev
 npm run package-plugin
 ```
 
-The packager does not copy `.env.local`. It writes two distinct skills:
+The default package contains only `codex-computer-use` for direct inspection and user-supervised control. Add optional Jev support:
 
-- `codex-computer-use` for direct inspection and user-supervised control.
-- `jev-use` for the autonomous Jev loop.
+```bash
+npm run package-plugin -- --with-jev
+```
+
+The optional package also contains `jev-use` for the autonomous Jev loop. Remove the optional files and restore the default package:
+
+```bash
+npm run package-plugin -- --without-jev
+```
+
+The packager does not copy `.env.local`.
 
 ## Permission mode
 

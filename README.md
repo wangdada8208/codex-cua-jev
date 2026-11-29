@@ -1,6 +1,6 @@
 # codex-cua-jev
 
-Bridge OpenAI Codex's native macOS Computer Use runtime to MCP-compatible AI agents. Use TypeSafe Jev to choose actions from the macOS Accessibility tree instead of guessing screen coordinates.
+Bridge OpenAI Codex's native macOS Computer Use runtime to MCP-compatible AI agents. Core desktop control works without TypeSafe Jev. You can add Jev later for automatic multi-step decisions.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS](https://img.shields.io/badge/Platform-macOS-lightgrey.svg)](https://apple.com/macos)
@@ -12,10 +12,53 @@ Bridge OpenAI Codex's native macOS Computer Use runtime to MCP-compatible AI age
 - Starts the local Codex Computer Use runtime as an MCP stdio server.
 - Handles the runtime's `elicitation/create` permission messages.
 - Cleans up the cursor overlay when the bridge exits.
-- Provides a Jev decision loop with a deterministic policy gate.
-- Installs agent configuration and skills for supported agents.
+- Installs agent configuration and a direct-control skill for supported agents.
+- Offers TypeSafe Jev as an optional decision loop with a deterministic policy gate.
 
-The Codex runtime runs locally. The Jev decision loop is not offline. It sends the goal, accessibility text, candidate labels, constraints, and recent actions to `https://api.typesafe.ai/v1/systemone`. It does not send screenshots.
+The Codex runtime runs locally. Core direct control does not send accessibility text to TypeSafe. When you explicitly run the optional Jev loop, the loop sends the goal, accessibility text, candidate labels, constraints, and recent actions to `https://api.typesafe.ai/v1/systemone`. It does not send screenshots.
+
+## Default mode and optional Jev
+
+The default installation uses direct, user-supervised desktop control. It does not require a TypeSafe API key. It does not install the optional Jev loop instructions or the MiniMax `jev-use` skill.
+
+Jev is useful when you want:
+
+- A multi-step desktop loop that chooses its own next actions.
+- Policy guardrails for automatic clicks, typing, scrolling, and dragging.
+- Structured model decisions plus an independent completion check.
+
+Enable Jev for one agent:
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" TARGET --with-jev
+```
+
+Replace `TARGET` with the agent target, such as `cursor`, `codex`, or `minimax`. The command records the opt-in in the user configuration file. For MiniMax and Mavis, it also repackages the plugin with the Jev files.
+
+You can also enable or disable Jev for one shell session:
+
+```bash
+export CODEX_CUA_JEV_ENABLED=1
+export CODEX_CUA_JEV_ENABLED=0
+```
+
+Store the TypeSafe key only when you enable Jev:
+
+```bash
+mkdir -p "$HOME/Library/Application Support/codex-cua-jev"
+printf 'TYPESAFE_API_KEY=%s\n' 'your_key' > "$HOME/Library/Application Support/codex-cua-jev/.env"
+chmod 600 "$HOME/Library/Application Support/codex-cua-jev/.env"
+```
+
+You can also export `TYPESAFE_API_KEY`. Repository-local `.env.local` remains supported for development. Do not copy it into a plugin directory.
+
+Disable Jev and restore the default files:
+
+```bash
+node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" TARGET --without-jev
+```
+
+Direct Jev use remains supported for users who explicitly invoke `jev/decide.mjs` or `jev/loop.mjs`. The original policy checks and loop behavior are unchanged when Jev is enabled.
 
 ## Default permission behavior
 
@@ -39,28 +82,21 @@ export CODEX_CUA_ENV_ALLOWLIST="EXTRA_NAME,ANOTHER_NAME"
 
 ## Prerequisites
 
+Core desktop control requires:
+
 - macOS 14 Sonoma or newer.
 - Desktop ChatGPT.app and Codex Computer Use.app.
 - Node.js 20 or newer.
 - Accessibility permission for the terminal or agent that starts the bridge.
-- A TypeSafe API key from [console.typesafe.ai](https://console.typesafe.ai/keys).
 
-Store the key in the user key file instead of a plugin directory:
-
-```bash
-mkdir -p "$HOME/Library/Application Support/codex-cua-jev"
-printf 'TYPESAFE_API_KEY=%s\n' 'your_key' > "$HOME/Library/Application Support/codex-cua-jev/.env"
-chmod 600 "$HOME/Library/Application Support/codex-cua-jev/.env"
-```
-
-You can also export `TYPESAFE_API_KEY`. Repository-local `.env.local` remains supported for development. Do not copy it into a plugin directory.
+Optional Jev automation also requires a TypeSafe API key from [console.typesafe.ai](https://console.typesafe.ai/keys).
 
 ## Install from a release tag
 
-The installer pins the installation to a git ref. The default ref is `v1.1.0`.
+The installer pins the installation to a git ref. The default ref is `v1.2.0`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 The installer refuses to overwrite a non-empty directory that it did not create. It checks the existing git remote before updating. It stops when `git fetch` or checkout fails.
@@ -69,8 +105,14 @@ Use these settings to override the defaults:
 
 ```bash
 export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
-export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REF="v1.2.0"
 export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
+```
+
+Install or update one agent with optional Jev support:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor --with-jev
 ```
 
 After installation, run:
@@ -79,6 +121,8 @@ After installation, run:
 node "$HOME/.codex-cua-jev/scripts/doctor.mjs"
 node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 ```
+
+In the default mode, `doctor` reports Jev as an optional inactive module. This state does not fail the core health check. After you enable Jev, `doctor` checks the Jev files and TypeSafe key.
 
 ## Agent support matrix
 
@@ -102,14 +146,26 @@ The setup script writes configuration with the absolute path of the current Node
 Configure one agent explicitly:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 See [skill/references/agents-setup.md](skill/references/agents-setup.md) for file paths and manual examples.
 
-## Use the automation loop
+## Use direct control
 
-Run the loop inside the Codex CUA JavaScript execution environment:
+Use direct control for inspection and user-supervised single actions. Read the current accessibility tree before choosing an element:
+
+```javascript
+const app = await cua.getApp("Calculator");
+const ax = await app.getAXState({ emit: false, disableDiffing: true });
+nodeRepl.write(ax);
+```
+
+Element indices change when the window changes. Do not reuse fixed indices from examples. Ask for confirmation before irreversible or sensitive actions.
+
+## Use the optional automation loop
+
+Enable Jev first. Then run the loop inside the Codex CUA JavaScript execution environment:
 
 ```javascript
 const { pathToFileURL } = await import("node:url");
@@ -131,9 +187,9 @@ Run with `dryRun: false` only after the user approves the preview. Pass `verify`
 
 ## Safety boundaries
 
-Workflow A, the autonomous Jev loop, runs the policy gate. Workflow B, direct control, remains available for user-supervised actions but does not automatically run the policy gate. The skill shows how to call `evaluatePolicy()` before a direct action.
+Default direct control does not automatically run the Jev policy gate. Use it for explicit user-supervised actions. Ask before deletion, sending, payment, authorization, sharing, installation, system settings changes, credentials, or other irreversible actions.
 
-The policy gate stops or asks for confirmation for deletion, sending, payment, authorization, sharing, installation, system settings, missing action parameters, repeated no-change actions, low confidence, disallowed applications, and budget exhaustion.
+When Jev is enabled, the autonomous loop runs the policy gate. The gate stops or asks for confirmation for deletion, sending, payment, authorization, sharing, installation, system settings, missing action parameters, repeated no-change actions, low confidence, disallowed applications, and budget exhaustion.
 
 ## Runtime compatibility
 

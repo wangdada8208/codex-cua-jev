@@ -138,7 +138,11 @@ test("install.sh refuses an existing non-empty non-git directory without deletin
 
 test("install.sh documents a pinned install ref instead of floating main", () => {
   const content = fs.readFileSync(INSTALL_SCRIPT, "utf8");
-  assert.match(content, /CODEX_CUA_JEV_REF:-v/);
+  assert.match(content, /--with-jev/);
+  assert.match(content, /--without-jev/);
+  assert.match(content, /CODEX_CUA_JEV_REF:-v1\.2\.0/);
+  assert.match(content, /scripts\/jev-option\.mjs/);
+  assert.equal(content.includes("Library/Application Support/codex-cua-jev/config.json"), false);
   assert.equal(content.includes("rm -rf"), false);
   assert.equal(content.includes("git pull --ff-only || true"), false);
 });
@@ -165,7 +169,7 @@ test(
       git(["init"], sourceRepo);
       git(["add", "-A"], sourceRepo);
       git(["-c", "user.name=Installer Test", "-c", "user.email=installer-test@example.invalid", "commit", "-m", "installer fixture"], sourceRepo);
-      git(["tag", "v1.1.0", "HEAD"], sourceRepo);
+      git(["tag", "v1.2.0", "HEAD"], sourceRepo);
 
       const home = path.join(root, "home");
       const installDir = path.join(root, "install");
@@ -174,7 +178,7 @@ test(
         ...process.env,
         HOME: home,
         CODEX_CUA_JEV_REPO: sourceRepo,
-        CODEX_CUA_JEV_REF: "v1.1.0",
+        CODEX_CUA_JEV_REF: "v1.2.0",
         CODEX_CUA_JEV_DIR: installDir,
       };
       const bashVersion = spawnSync("/bin/bash", ["-lc", 'echo "$BASH_VERSION"'], { encoding: "utf8" }).stdout.trim();
@@ -202,11 +206,29 @@ stderr:
 ${first.stderr}`
       );
       assert.match(first.stdout, /Installation Complete/);
+      const optionalReference = path.join(home, ".cursor/skills/codex-cua-jev/references/jev-loop.md");
+      assert.equal(fs.existsSync(optionalReference), false);
+      assert.match(first.stdout, /Jev optional module: not enabled/);
 
-      const second = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], { env, encoding: "utf8" });
+      const second = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor", "--with-jev"], { env, encoding: "utf8" });
       assert.equal(second.status, 0, `repeat update failed\nstdout:\n${second.stdout}\nstderr:\n${second.stderr}`);
       assert.match(second.stdout, /Updating existing installation/);
       assert.match(second.stdout, /Installation Complete/);
+      assert.match(second.stdout, /Jev optional module: enabled/);
+      assert.equal(fs.existsSync(optionalReference), true);
+
+      const disabled = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor", "--without-jev"], { env, encoding: "utf8" });
+      assert.equal(disabled.status, 0, `disable update failed\nstdout:\n${disabled.stdout}\nstderr:\n${disabled.stderr}`);
+      assert.equal(fs.existsSync(optionalReference), false);
+      assert.match(disabled.stdout, /Jev optional module: not enabled/);
+
+      const uppercaseEnv = spawnSync("/bin/bash", [INSTALL_SCRIPT, "cursor"], {
+        env: { ...env, CODEX_CUA_JEV_ENABLED: "TRUE" },
+        encoding: "utf8",
+      });
+      assert.equal(uppercaseEnv.status, 0, `uppercase env update failed\nstdout:\n${uppercaseEnv.stdout}\nstderr:\n${uppercaseEnv.stderr}`);
+      assert.match(uppercaseEnv.stdout, /Jev optional module: enabled/);
+      assert.equal(fs.existsSync(optionalReference), true);
 
       const conflictDir = path.join(root, "conflict");
       fs.mkdirSync(conflictDir);

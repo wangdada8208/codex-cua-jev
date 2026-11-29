@@ -7,6 +7,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { getResolvedPaths, validatePaths } from "../bridge/detect-paths.mjs";
 import { loadConfiguredApiKey, userEnvFile } from "../bridge/env.mjs";
+import { resolveJevOption } from "./jev-option.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
@@ -175,7 +176,10 @@ function add(checks, name, status, detail, fix = "") {
   checks.push({ name, status, detail, fix });
 }
 
-export async function runDoctor({ probe = true } = {}) {
+export async function runDoctor({
+  probe = true,
+  jevOption = resolveJevOption({ env: process.env, home: process.env.HOME || os.homedir() }),
+} = {}) {
   const checks = [];
   add(
     checks,
@@ -227,25 +231,45 @@ export async function runDoctor({ probe = true } = {}) {
     "Record the verified versions after testing on a real macOS installation."
   );
 
-  const apiKey = loadConfiguredApiKey({ repoRoot: REPO_ROOT });
-  add(
-    checks,
-    "TypeSafe API key",
-    apiKey ? "ok" : "fail",
-    apiKey ? "key is configured" : `missing; expected in TYPESAFE_API_KEY or ${userEnvFile()}`,
-    `Create ${userEnvFile()} with mode 600 or export TYPESAFE_API_KEY.`
-  );
+  if (!jevOption.enabled) {
+    add(
+      checks,
+      "Jev optional module",
+      "unknown",
+      `not enabled; core desktop control does not require Jev${jevOption.configError ? `; config unreadable: ${jevOption.configError}` : ""}`,
+      "To enable Jev, run scripts/setup-agents.mjs with --with-jev for your agent, or set CODEX_CUA_JEV_ENABLED=1."
+    );
+  } else {
+    const jevFiles = ["jev/decide.mjs", "jev/loop.mjs", "jev/policy.mjs"];
+    const missingJevFiles = jevFiles.filter((file) => !fs.existsSync(path.join(REPO_ROOT, file)));
+    add(
+      checks,
+      "Jev decision files",
+      missingJevFiles.length ? "fail" : "ok",
+      missingJevFiles.length ? `missing: ${missingJevFiles.join(", ")}` : "optional decision and policy files exist",
+      "Reinstall or package the optional Jev module with --with-jev."
+    );
 
-  for (const file of [userEnvFile(), path.join(REPO_ROOT, ".env.local")]) {
-    const stat = checkKeyFilePermissions(file);
-    if (stat.exists) {
-      add(
-        checks,
-        `key file permissions ${file}`,
-        stat.private ? "ok" : "fail",
-        `mode ${stat.mode?.toString(8)}`,
-        `Run: chmod 600 ${JSON.stringify(file)}`
-      );
+    const apiKey = loadConfiguredApiKey({ repoRoot: REPO_ROOT });
+    add(
+      checks,
+      "Jev TypeSafe API key",
+      apiKey ? "ok" : "fail",
+      apiKey ? "key is configured" : `missing; expected in TYPESAFE_API_KEY or ${userEnvFile()}`,
+      `Create ${userEnvFile()} with mode 600 or export TYPESAFE_API_KEY.`
+    );
+
+    for (const file of [userEnvFile(), path.join(REPO_ROOT, ".env.local")]) {
+      const stat = checkKeyFilePermissions(file);
+      if (stat.exists) {
+        add(
+          checks,
+          `Jev key file permissions ${file}`,
+          stat.private ? "ok" : "fail",
+          `mode ${stat.mode?.toString(8)}`,
+          `Run: chmod 600 ${JSON.stringify(file)}`
+        );
+      }
     }
   }
 
@@ -300,8 +324,10 @@ const isMain =
   process.argv?.[1] &&
   fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1]);
 if (isMain) {
-  const probe = !process.argv.includes("--no-probe");
-  const json = process.argv.includes("--json");
-  const checks = await runDoctor({ probe });
+  const argv = process.argv.slice(2);
+  const probe = !argv.includes("--no-probe");
+  const json = argv.includes("--json");
+  const jevOption = resolveJevOption({ argv, env: process.env, home: process.env.HOME || os.homedir() });
+  const checks = await runDoctor({ probe, jevOption });
   process.exit(json ? printJsonReport(checks) : printReport(checks));
 }

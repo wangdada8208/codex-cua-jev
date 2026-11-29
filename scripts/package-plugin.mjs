@@ -4,16 +4,23 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { userEnvFile } from "../bridge/env.mjs";
+import { resolveJevOption, setJevEnabled } from "./jev-option.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const PACKAGE_JSON = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
 
+const home = process.env.HOME || os.homedir();
+const argv = process.argv.slice(2);
+const jevOption = resolveJevOption({ argv, env: process.env, home });
+const withJev = jevOption.enabled;
+
 const targetDir =
   process.env.MINIMAX_PLUGINS_DIR ||
-  path.join(os.homedir(), ".minimax/plugins/codex-computer-use");
+  path.join(home, ".minimax/plugins/codex-computer-use");
 
 console.log(`[Package Plugin] Target directory: ${targetDir}`);
+console.log(`[Package Plugin] Jev optional module: ${withJev ? "enabled" : "disabled"} (${jevOption.source})`);
 
 if (fs.existsSync(path.join(targetDir, ".env.local"))) {
   console.error(`\n[Package Plugin] Refusing to package because a plaintext key file already exists at:`);
@@ -24,9 +31,11 @@ if (fs.existsSync(path.join(targetDir, ".env.local"))) {
 
 fs.mkdirSync(path.join(targetDir, ".minimax-plugin"), { recursive: true });
 fs.mkdirSync(path.join(targetDir, "bridge"), { recursive: true });
-fs.mkdirSync(path.join(targetDir, "jev"), { recursive: true });
 fs.mkdirSync(path.join(targetDir, "skills/codex-computer-use"), { recursive: true });
-fs.mkdirSync(path.join(targetDir, "skills/jev-use"), { recursive: true });
+if (withJev) {
+  fs.mkdirSync(path.join(targetDir, "jev"), { recursive: true });
+  fs.mkdirSync(path.join(targetDir, "skills/jev-use"), { recursive: true });
+}
 
 function copyFile(relSrc, relDst = relSrc) {
   const src = path.join(REPO_ROOT, relSrc);
@@ -44,12 +53,22 @@ function copyDir(relSrc, relDst = relSrc) {
   console.log(`  ✓ Copied dir ${relSrc} -> ${relDst}`);
 }
 
+function removeOptionalJevFiles() {
+  for (const relative of ["jev", "skills/jev-use", ".env.example"]) {
+    fs.rmSync(path.join(targetDir, relative), { recursive: true, force: true });
+  }
+}
+
 copyFile("bridge/server.mjs");
 copyFile("bridge/detect-paths.mjs");
 copyFile("bridge/elicitation.mjs");
 copyFile("bridge/env.mjs");
-copyDir("jev");
-copyFile(".env.example");
+if (withJev) {
+  copyDir("jev");
+  copyFile(".env.example");
+} else {
+  removeOptionalJevFiles();
+}
 
 function copyIconIfPresent(source, targetName) {
   if (!source || !fs.existsSync(source)) return false;
@@ -58,7 +77,6 @@ function copyIconIfPresent(source, targetName) {
 }
 
 function prepareIcons() {
-  const home = os.homedir();
   const builtinIcon = path.join(
     home,
     ".minimax/.builtin-skills/plugin-creator/assets/category-icons/productivity/productivity-1.png"
@@ -78,14 +96,17 @@ function prepareIcons() {
 }
 
 const iconFields = prepareIcons();
+const skills = ["skills/codex-computer-use/SKILL.md"];
+if (withJev) skills.push("skills/jev-use/SKILL.md");
 
 const pluginJson = {
   schemaVersion: 1,
   name: "codex-computer-use",
   displayName: "Codex Computer Use",
   version: PACKAGE_JSON.version,
-  description:
-    "Native macOS Computer Use through Codex CUA. The Jev decision loop sends accessibility text to TypeSafe System One.",
+  description: withJev
+    ? "Native macOS Computer Use through Codex CUA, with optional TypeSafe Jev decision support installed."
+    : "Native macOS Computer Use through Codex CUA. TypeSafe Jev decision support is optional and is not installed.",
   author: "wangdada8208",
   ...iconFields,
   category: "Productivity",
@@ -96,10 +117,7 @@ const pluginJson = {
   ],
   apps: [],
   mcpServers: ["servers.mcp.json"],
-  skills: [
-    "skills/codex-computer-use/SKILL.md",
-    "skills/jev-use/SKILL.md",
-  ],
+  skills,
 };
 
 fs.writeFileSync(
@@ -137,7 +155,7 @@ function writePluginSkill(sourceRelPath, targetRelPath) {
 }
 
 writePluginSkill("plugin-skills/codex-computer-use.md", "skills/codex-computer-use/SKILL.md");
-writePluginSkill("plugin-skills/jev-use.md", "skills/jev-use/SKILL.md");
+if (withJev) writePluginSkill("plugin-skills/jev-use.md", "skills/jev-use/SKILL.md");
 
 function validatePackage() {
   const requiredFiles = [
@@ -147,18 +165,32 @@ function validatePackage() {
     "bridge/detect-paths.mjs",
     "bridge/elicitation.mjs",
     "bridge/env.mjs",
-    "jev/decide.mjs",
-    "jev/loop.mjs",
-    "jev/policy.mjs",
     "skills/codex-computer-use/SKILL.md",
-    "skills/jev-use/SKILL.md",
-    ".env.example",
   ];
+  if (withJev) {
+    requiredFiles.push(
+      "jev/decide.mjs",
+      "jev/loop.mjs",
+      "jev/policy.mjs",
+      "skills/jev-use/SKILL.md",
+      ".env.example"
+    );
+  }
   const missing = requiredFiles.filter((file) => !fs.existsSync(path.join(targetDir, file)));
   if (missing.length) throw new Error(`package integrity check failed; missing: ${missing.join(", ")}`);
 
+  if (!withJev) {
+    const unexpected = ["jev/decide.mjs", "skills/jev-use/SKILL.md", ".env.example"].filter((file) =>
+      fs.existsSync(path.join(targetDir, file))
+    );
+    if (unexpected.length) throw new Error(`core-only package still contains optional Jev files: ${unexpected.join(", ")}`);
+  }
+
   const manifest = JSON.parse(fs.readFileSync(path.join(targetDir, ".minimax-plugin/plugin.json"), "utf8"));
   if (manifest.version !== PACKAGE_JSON.version) throw new Error("plugin manifest version does not match package.json");
+  if (!withJev && manifest.skills.some((skill) => skill.includes("jev-use"))) {
+    throw new Error("core-only plugin manifest must not reference the Jev skill");
+  }
   for (const field of ["icon", "darkIcon"]) {
     if (manifest[field] && !fs.existsSync(path.join(targetDir, manifest[field]))) {
       throw new Error(`manifest references missing icon: ${manifest[field]}`);
@@ -179,7 +211,18 @@ function validatePackage() {
 
 validatePackage();
 
+if (jevOption.source === "flag") {
+  const configFile = setJevEnabled(withJev, { home });
+  console.log(`  ✓ Jev optional module ${withJev ? "enabled" : "disabled"} in ${configFile}`);
+}
+
 console.log("\n[Success] MiniMax Code plugin successfully packaged and validated at:");
 console.log(`  ${targetDir}`);
-console.log("\nNo plaintext .env.local was copied. Configure TYPESAFE_API_KEY in your environment or in:");
-console.log(`  ${userEnvFile()}`);
+if (withJev) {
+  console.log("\nOptional Jev support is installed. Configure TYPESAFE_API_KEY in your environment or in:");
+  console.log(`  ${userEnvFile()}`);
+} else {
+  console.log("\nCore desktop control is installed without Jev. No TypeSafe API key is required.");
+  console.log("To add the optional Jev loop later, run:");
+  console.log("  npm run package-plugin -- --with-jev");
+}
