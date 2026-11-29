@@ -3,7 +3,7 @@
 Use the release-tagged installer on macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 The default installation configures core desktop control only. It does not require TypeSafe Jev or a TypeSafe API key.
@@ -11,7 +11,7 @@ The default installation configures core desktop control only. It does not requi
 Configure one agent instead of every detected agent:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 Replace `cursor` with one of these targets:
@@ -21,7 +21,7 @@ claude, cursor, minimax, mavis, codex, windsurf, roo, cline,
 zed, zcode, pi, picode, opencode, devin, antigravity
 ```
 
-The installer uses the pinned `v1.1.0` ref by default. It does not delete a non-empty directory that it did not create. Set `CODEX_CUA_JEV_REF` only when you intentionally want another tag, branch, or commit. Set `CODEX_CUA_JEV_REPO` only for a controlled mirror or local test repository.
+The installer uses the pinned `v1.2.0` ref by default. It does not delete a non-empty directory that it did not create. Set `CODEX_CUA_JEV_REF` only when you intentionally want another tag, branch, or commit. Set `CODEX_CUA_JEV_REPO` only for a controlled mirror or local test repository.
 
 After installation, run the doctor check:
 
@@ -55,7 +55,7 @@ You can paste this prompt into a supported agent:
 
 ```text
 Install codex-cua-jev with the release-tagged installer:
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- TARGET
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- TARGET
 Replace TARGET with this agent's target name. Then run the doctor script and report any failed check without changing my real home directory unless I approve it. Do not enable the optional Jev module unless I explicitly ask for it.
 ```
 

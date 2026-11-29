@@ -90,10 +90,10 @@ export CODEX_CUA_ENV_ALLOWLIST="EXTRA_NAME,ANOTHER_NAME"
 
 ## 从发布标签安装
 
-安装脚本默认安装 `v1.1.0`。它不会安装漂浮的 `main` 分支。
+安装脚本默认安装 `v1.2.0`。它不会安装漂浮的 `main` 分支。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 如果目标目录已经存在且不是空目录，脚本会停止。它不会删除这个目录。如果更新失败，脚本也会停止。
@@ -102,14 +102,14 @@ curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/s
 
 ```bash
 export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
-export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REF="v1.2.0"
 export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
 ```
 
 安装或更新一个 Agent，并加入可选的 Jev：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor --with-jev
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor --with-jev
 ```
 
 安装后运行检查：
@@ -143,7 +143,7 @@ node "$HOME/.codex-cua-jev/scripts/doctor.mjs" --json --no-probe
 只配置一个 Agent：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 设置文件路径和手工示例见 [skill/references/agents-setup.md](skill/references/agents-setup.md)。

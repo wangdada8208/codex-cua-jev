@@ -66,7 +66,7 @@ Set the file mode to `600`.
 
 ## Manifest
 
-The manifest version is read from `package.json`. The current version is `1.1.0`. Icon fields are included only when the corresponding files exist. The manifest includes `skills/jev-use/SKILL.md` only when the package is built with `--with-jev` or when Jev is already enabled in the user configuration.
+The manifest version is read from `package.json`. The current version is `1.2.0`. Icon fields are included only when the corresponding files exist. The manifest includes `skills/jev-use/SKILL.md` only when the package is built with `--with-jev` or when Jev is already enabled in the user configuration.
 
 The generated `servers.mcp.json` uses the absolute path of the Node executable that ran the packager. This avoids depending on `PATH` inside a graphical agent.
 

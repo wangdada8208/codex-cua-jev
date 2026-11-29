@@ -71,7 +71,7 @@ function writeTextAtomic(filePath, content) {
   return backupPath;
 }
 
-export function installSkillTo(targetDir, { withJev = false, removeJev = false } = {}) {
+export function installSkillTo(targetDir, { withJev = false } = {}) {
   installSkill({
     sourceDir: SKILL_SRC_DIR,
     targetDir,

@@ -93,10 +93,10 @@ Optional Jev automation also requires a TypeSafe API key from [console.typesafe.
 
 ## Install from a release tag
 
-The installer pins the installation to a git ref. The default ref is `v1.1.0`.
+The installer pins the installation to a git ref. The default ref is `v1.2.0`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 The installer refuses to overwrite a non-empty directory that it did not create. It checks the existing git remote before updating. It stops when `git fetch` or checkout fails.
@@ -105,14 +105,14 @@ Use these settings to override the defaults:
 
 ```bash
 export CODEX_CUA_JEV_DIR="$HOME/.codex-cua-jev"
-export CODEX_CUA_JEV_REF="v1.1.0"
+export CODEX_CUA_JEV_REF="v1.2.0"
 export CODEX_CUA_JEV_REPO="https://github.com/wangdada8208/codex-cua-jev.git"
 ```
 
 Install or update one agent with optional Jev support:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor --with-jev
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor --with-jev
 ```
 
 After installation, run:
@@ -146,7 +146,7 @@ The setup script writes configuration with the absolute path of the current Node
 Configure one agent explicitly:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 See [skill/references/agents-setup.md](skill/references/agents-setup.md) for file paths and manual examples.

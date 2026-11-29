@@ -7,20 +7,9 @@ echo "=================================================="
 
 AGENT_TARGET="all"
 AGENT_SEEN=0
-WITH_JEV=0
-JEV_EXPLICIT=0
 SHOW_HELP=0
 SETUP_FLAGS=()
 SETUP_FLAG_COUNT=0
-
-if [[ -n "${CODEX_CUA_JEV_ENABLED+x}" ]]; then
-  JEV_EXPLICIT=1
-fi
-
-case "${CODEX_CUA_JEV_ENABLED:-}" in
-  1|true|yes|on) WITH_JEV=1 ;;
-  0|false|no|off) WITH_JEV=0 ;;
-esac
 
 for arg in "$@"; do
   case "$arg" in
@@ -28,14 +17,10 @@ for arg in "$@"; do
       SHOW_HELP=1
       ;;
     --with-jev)
-      WITH_JEV=1
-      JEV_EXPLICIT=1
       SETUP_FLAGS+=("$arg")
       SETUP_FLAG_COUNT=$((SETUP_FLAG_COUNT + 1))
       ;;
     --without-jev)
-      WITH_JEV=0
-      JEV_EXPLICIT=1
       SETUP_FLAGS+=("$arg")
       SETUP_FLAG_COUNT=$((SETUP_FLAG_COUNT + 1))
       ;;
@@ -68,7 +53,7 @@ Options:
 
 Environment:
   CODEX_CUA_JEV_DIR      Installation directory. Default: $HOME/.codex-cua-jev
-  CODEX_CUA_JEV_REF      Git tag, branch, or commit to install. Default: v1.1.0
+  CODEX_CUA_JEV_REF      Git tag, branch, or commit to install. Default: v1.2.0
   CODEX_CUA_JEV_REPO     Git repository URL. Default: upstream GitHub repository
   CODEX_CUA_JEV_ENABLED  Optional Jev default: 1/true/yes/on or 0/false/no/off
 HELP
@@ -102,7 +87,7 @@ fi
 # 4. Resolve destination and pinned source
 INSTALL_DIR="${CODEX_CUA_JEV_DIR:-$HOME/.codex-cua-jev}"
 REPO_URL="${CODEX_CUA_JEV_REPO:-https://github.com/wangdada8208/codex-cua-jev.git}"
-INSTALL_REF="${CODEX_CUA_JEV_REF:-v1.1.0}"
+INSTALL_REF="${CODEX_CUA_JEV_REF:-v1.2.0}"
 
 normalize_repo_url() {
   local url="$1"
@@ -184,11 +169,11 @@ echo "  Installation Complete!"
 echo "=================================================="
 echo "Location: $INSTALL_DIR"
 echo "Core desktop control is ready. Jev is optional and is not required."
-RESOLVED_WITH_JEV="$WITH_JEV"
-JEV_CONFIG_FILE="$HOME/Library/Application Support/codex-cua-jev/config.json"
-if [[ "$JEV_EXPLICIT" -eq 0 && -f "$JEV_CONFIG_FILE" ]]; then
-  RESOLVED_WITH_JEV=$(node -e 'const fs=require("fs"); try { const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(c.jevEnabled === true ? "1" : "0"); } catch { process.stdout.write("0"); }' "$JEV_CONFIG_FILE")
+RESOLVE_ARGS=("$INSTALL_DIR/scripts/jev-option.mjs")
+if [[ "$SETUP_FLAG_COUNT" -gt 0 ]]; then
+  RESOLVE_ARGS+=("${SETUP_FLAGS[@]}")
 fi
+RESOLVED_WITH_JEV=$(node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { resolveJevOption } = await import(pathToFileURL(process.argv[1]).href); const option = resolveJevOption({ argv: process.argv.slice(2), env: process.env, home: process.env.HOME }); process.stdout.write(option.enabled ? "1" : "0");' "${RESOLVE_ARGS[@]}")
 if [[ "$RESOLVED_WITH_JEV" -eq 1 ]]; then
   echo "Jev optional module: enabled."
   echo "Next step for Jev: export TYPESAFE_API_KEY=your_key, or create $HOME/Library/Application Support/codex-cua-jev/.env with mode 600"

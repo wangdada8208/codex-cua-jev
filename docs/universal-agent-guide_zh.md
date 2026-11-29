@@ -3,7 +3,7 @@
 在 macOS 终端运行发布标签安装命令：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 默认安装只配置核心桌面控制。它不需要 TypeSafe Jev，也不需要 TypeSafe 密钥。
@@ -11,7 +11,7 @@ curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/s
 只配置一个 Agent 时，运行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 把 `cursor` 换成下面的目标名：
@@ -21,7 +21,7 @@ claude, cursor, minimax, mavis, codex, windsurf, roo, cline,
 zed, zcode, pi, picode, opencode, devin, antigravity
 ```
 
-安装脚本默认使用固定的 `v1.1.0` 版本。它不会删除非空目录。只有当你明确需要其他版本时，才设置 `CODEX_CUA_JEV_REF`。只有使用受控镜像或本地测试仓库时，才设置 `CODEX_CUA_JEV_REPO`。
+安装脚本默认使用固定的 `v1.2.0` 版本。它不会删除非空目录。只有当你明确需要其他版本时，才设置 `CODEX_CUA_JEV_REF`。只有使用受控镜像或本地测试仓库时，才设置 `CODEX_CUA_JEV_REPO`。
 
 安装后运行检查：
 
@@ -55,7 +55,7 @@ node "$HOME/.codex-cua-jev/scripts/setup-agents.mjs" TARGET --without-jev
 
 ```text
 请用发布标签安装 codex-cua-jev：
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- TARGET
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- TARGET
 把 TARGET 换成当前 Agent 的目标名。然后运行 doctor 检查。不要修改我的真实用户目录，除非我明确同意。不要启用可选的 Jev 模块，除非我明确要求。
 ```
 

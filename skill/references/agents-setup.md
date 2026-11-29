@@ -7,13 +7,13 @@ This reference lists the configuration written by `scripts/setup-agents.mjs`. Us
 Install from the release tag:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash
 ```
 
 Configure one agent:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.1.0/scripts/install.sh | bash -s -- cursor
+curl -fsSL https://raw.githubusercontent.com/wangdada8208/codex-cua-jev/v1.2.0/scripts/install.sh | bash -s -- cursor
 ```
 
 Supported target names are `all`, `claude`, `cursor`, `minimax`, `mavis`, `codex`, `windsurf`, `roo`, `cline`, `zed`, `zcode`, `pi`, `picode`, `opencode`, `devin`, and `antigravity`.
